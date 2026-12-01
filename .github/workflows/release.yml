@@ -1,21 +1,57 @@
 name: Release
 
-# Push a tag like v0.2.0 to build the bridge firmware and the standalone PC
-# apps, and publish a GitHub release. Run it manually (Actions -> Release ->
-# Run workflow) to build everything as artifacts without publishing.
+# Every push to main publishes a rolling pre-release, "Latest build (<commit>)",
+# tagged `latest`, so the newest firmware and apps are always on the Releases page.
+# Pushing a tag vX.Y.Z (matching sbslink.__version__) publishes a stable release.
+# Run manually (Actions -> Release -> Run workflow) to build artifacts only.
+# Every binary carries its commit id: file names, `sbslink --version`, the GUI's
+# About box, the exe's file details and the firmware's PING reply (FW=...).
 on:
   push:
+    branches: [main]
     tags: ["v*"]
   workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.m.outputs.sha }}
+      version: ${{ steps.m.outputs.version }}
+      label: ${{ steps.m.outputs.label }}
+      stable: ${{ steps.m.outputs.stable }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: m
+        run: |
+          SHA=${GITHUB_SHA::7}
+          VER=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' host/sbslink/__init__.py)
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            if [[ "$GITHUB_REF_NAME" != "v$VER" ]]; then
+              echo "::error::tag $GITHUB_REF_NAME does not match sbslink.__version__ ($VER)"; exit 1
+            fi
+            LABEL="$GITHUB_REF_NAME"; STABLE=true
+          else
+            LABEL="$VER-$SHA"; STABLE=false
+          fi
+          { echo "sha=$SHA"; echo "version=$VER"; echo "label=$LABEL"; echo "stable=$STABLE"; } >> "$GITHUB_OUTPUT"
+          echo "Build label: $LABEL (commit $SHA)"
+
   firmware:
+    needs: meta
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Stamp build label
+        run: echo "${{ needs.meta.outputs.label }}" > firmware/sbslink-bridge/version.txt
 
       - name: Build firmware
         uses: espressif/esp-idf-ci-action@v1
@@ -29,9 +65,9 @@ jobs:
         run: |
           mkdir out
           B=firmware/sbslink-bridge/build
-          V=${GITHUB_REF_NAME//\//-}
-          sudo cp $B/sbslink-bridge-esp32.bin out/sbslink-bridge-$V-esp32-merged.bin
-          sudo cp $B/sbslink_bridge.bin out/sbslink-bridge-$V-esp32-app.bin
+          L=${{ needs.meta.outputs.label }}
+          sudo cp $B/sbslink-bridge-esp32.bin out/sbslink-bridge-$L-esp32-merged.bin
+          sudo cp $B/sbslink_bridge.bin out/sbslink-bridge-$L-esp32-app.bin
           sudo cp $B/bootloader/bootloader.bin out/bootloader.bin
           sudo cp $B/partition_table/partition-table.bin out/partition-table.bin
           sudo chown -R $USER out
@@ -42,6 +78,7 @@ jobs:
           path: out/*
 
   apps:
+    needs: meta
     strategy:
       matrix:
         include:
@@ -56,6 +93,8 @@ jobs:
       run:
         shell: bash
         working-directory: host
+    env:
+      SBSLINK_COMMIT: ${{ needs.meta.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -66,14 +105,17 @@ jobs:
         run: |
           pip install pyinstaller pyserial pillow
           python packaging/build.py
-          V=${GITHUB_REF_NAME//\//-}
+          L=${{ needs.meta.outputs.label }}
           mkdir out
-          mv dist/sbslink-gui${{ matrix.ext }} out/sbslink-gui-$V-${{ matrix.suffix }}${{ matrix.ext }}
-          mv dist/sbslink${{ matrix.ext }} out/sbslink-$V-${{ matrix.suffix }}${{ matrix.ext }}
+          mv dist/sbslink-gui${{ matrix.ext }} out/sbslink-gui-$L-${{ matrix.suffix }}${{ matrix.ext }}
+          mv dist/sbslink${{ matrix.ext }} out/sbslink-$L-${{ matrix.suffix }}${{ matrix.ext }}
 
-      - name: Smoke test
+      - name: Smoke test (CLI runs and reports this commit)
         run: |
-          for f in out/sbslink-*; do case "$f" in *gui*) ;; *) "$f" chips > /dev/null && echo "ok $f";; esac; done
+          cli=$(ls out/sbslink-* | grep -v gui)
+          "$cli" chips > /dev/null
+          "$cli" --version
+          "$cli" --version | grep -q "build $SBSLINK_COMMIT"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -81,9 +123,15 @@ jobs:
           path: host/out/*
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [firmware, apps]
+    if: github.event_name == 'push'
+    needs: [meta, firmware, apps]
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      LABEL: ${{ needs.meta.outputs.label }}
+      SHA: ${{ needs.meta.outputs.sha }}
+      STABLE: ${{ needs.meta.outputs.stable }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -91,37 +139,50 @@ jobs:
           merge-multiple: true
 
       - name: Checksums
+        run: cd dist && sha256sum * > SHA256SUMS.txt && ls -l
+
+      - name: Release notes
         run: |
-          cd dist && sha256sum * > SHA256SUMS.txt && ls -l
+          {
+            if [ "$STABLE" = true ]; then
+              echo "Stable release **$LABEL** (commit [\`$SHA\`](https://github.com/$GH_REPO/commit/$GITHUB_SHA))."
+            else
+              echo "Development build from \`main\` at commit [\`$SHA\`](https://github.com/$GH_REPO/commit/$GITHUB_SHA)."
+              echo "Replaced on every push; may be unstable. Stable versions are the \`vX.Y.Z\` releases."
+            fi
+            echo
+            echo "## PC app (no Python needed)"
+            echo
+            echo "| Download | What |"
+            echo "|---|---|"
+            echo "| \`sbslink-gui-$LABEL-windows-x64.exe\` | Desktop GUI for Windows: double-click to run |"
+            echo "| \`sbslink-$LABEL-windows-x64.exe\` | Command-line tool for Windows |"
+            echo "| \`sbslink-gui-$LABEL-linux-x64\`, \`sbslink-$LABEL-linux-x64\` | Same for Linux (\`chmod +x\` first; the GUI needs Tk, e.g. \`python3-tk\`) |"
+            echo
+            echo "The executables are not code-signed, so Windows SmartScreen may warn on first run"
+            echo "(More info -> Run anyway). Verify downloads against \`SHA256SUMS.txt\`."
+            echo
+            echo "## Flash the bridge (ESP32 DevKit)"
+            echo
+            echo "Flash \`sbslink-bridge-$LABEL-esp32-merged.bin\` at offset \`0x0\`:"
+            echo
+            echo '```'
+            echo "pip install esptool"
+            echo "esptool --chip esp32 --port <PORT> write-flash 0x0 sbslink-bridge-$LABEL-esp32-merged.bin"
+            echo '```'
+            echo
+            echo "Or in Chrome/Edge with no install: https://espressif.github.io/esptool-js/ (flash address \`0x0\`)."
+            echo "Release firmware is **read-only** (\`CONFIG_SBSLINK_ENABLE_WRITES=n\`); only documented"
+            echo "ManufacturerAccess read queries are allowed. Its \`PING\` reply ends in \`FW=$LABEL\`."
+          } > notes.md
 
-      - name: Publish release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist/*
-          generate_release_notes: true
-          body: |
-            ## PC app (no Python needed)
-
-            | Download | What |
-            |---|---|
-            | `sbslink-gui-${{ github.ref_name }}-windows-x64.exe` | Desktop GUI for Windows: double-click to run |
-            | `sbslink-${{ github.ref_name }}-windows-x64.exe` | Command-line tool for Windows |
-            | `sbslink-gui-${{ github.ref_name }}-linux-x64` / `sbslink-${{ github.ref_name }}-linux-x64` | Same for Linux (`chmod +x` first; GUI needs Tk, e.g. `python3-tk`) |
-
-            The executables are not code-signed, so Windows SmartScreen may warn on first run
-            ("More info" -> "Run anyway"). Verify downloads against `SHA256SUMS.txt`.
-
-            ## Flash the bridge (ESP32 DevKit)
-
-            Download `sbslink-bridge-${{ github.ref_name }}-esp32-merged.bin` and flash it at offset `0x0`:
-
-            ```
-            pip install esptool
-            esptool --chip esp32 --port <PORT> write-flash 0x0 sbslink-bridge-${{ github.ref_name }}-esp32-merged.bin
-            ```
-
-            Or, in Chrome/Edge without installing anything: https://espressif.github.io/esptool-js/
-            (connect, set Flash Address to `0x0`, select the merged `.bin`, Program).
-
-            The default build is **read-only**: SMBus writes are disabled (`CONFIG_SBSLINK_ENABLE_WRITES=n`);
-            only the documented ManufacturerAccess read queries are allowed. See README for details.
+      - name: Publish
+        run: |
+          if [ "$STABLE" = true ]; then
+            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "SBSLink $LABEL" \
+              --notes-file notes.md --generate-notes
+          else
+            gh release delete latest --cleanup-tag --yes || true
+            gh release create latest dist/* --prerelease --target "$GITHUB_SHA" \
+              --title "Latest build ($SHA)" --notes-file notes.md
+          fi
