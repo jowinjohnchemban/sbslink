@@ -848,14 +848,55 @@ class App(tk.Tk):
         self._ports_id = self.after(PORT_REFRESH_MS, self._auto_refresh_ports)
 
     def on_chip_change(self) -> None:
-        self.auto_chip = self.chip_var.get() == "auto"
+        choice = self.chip_var.get()
+        self.auto_chip = choice == "auto"
         if not self.auto_chip:
-            self._set_chip(get_family(self.chip_var.get()))
+            self._set_chip(get_family(choice))
+            self._status(f"Chip family set to {self.chip.title}")
+        elif self.connected:
+            self._detect_chip()   # 'auto' while connected: detect now, not only at the next connect
+        else:
+            self._status("Chip family will be detected on connect")
+
+    def _detect_chip(self) -> None:
+        self._status("Detecting chip family…")
+
+        def done(detection, error):
+            if not self.connected or not self.auto_chip:
+                return   # disconnected or user picked a family meanwhile
+            if error:
+                self._status(read_error_text(error))
+                return
+            self._apply_detection(detection)
+            self._status(f"Auto-detected: {detection.summary()}")
+
+        self.worker.submit(lambda w: detect(w.bridge, query=True), done)
+
+    def _apply_detection(self, detection) -> None:
+        use = detection.family if detection.confidence in ("medium", "high") else "sbs"
+        self._set_chip(FAMILIES[use or "sbs"])
+        self._console_print(f"auto-detect: {detection.summary()}", "note")
+        for line in detection.evidence:
+            self._console_print(f"  - {line}", "note")
 
     def _set_chip(self, chip) -> None:
         self.chip = chip
         self.table.delete(*self.table.get_children())
+        # results from the previous family are no longer valid
+        self.info_tree.delete(*self.info_tree.get_children())
+        self.security.configure(text="", background=T.BG)
+        self.save_dump_btn.configure(state="disabled")
+        self.last_dump = None
+        self._refresh_info()
         self._refresh_chart()
+
+    def _refresh_info(self) -> None:
+        """Status-bar right side: port · chip · bridge · fw (chip shows 'auto → family' when detected)."""
+        if not self.connected or not getattr(self, "_conn_parts", None):
+            return
+        port, bridge = self._conn_parts
+        chip = f"auto → {self.chip.key}" if self.auto_chip else self.chip.key
+        self.info_var.set(" · ".join([port, chip, *bridge]))
 
     def toggle_connect(self) -> None:
         if self.connected:
@@ -889,24 +930,21 @@ class App(tk.Tk):
                 messagebox.showerror("Couldn't connect", msg)
                 return
             info, self.design_capacity, detection = result
-            if detection is not None:
-                use = detection.family if detection.confidence in ("medium", "high") else "sbs"
-                self._set_chip(FAMILIES[use or "sbs"])
-                self._console_print(f"auto-detect: {detection.summary()}", "note")
-                for line in detection.evidence:
-                    self._console_print(f"  - {line}", "note")
             self.connected = True
             self.bridge_info = info
+            words = info.split()
+            bridge = [f"bridge v{words[1]}" if len(words) > 1 else "bridge"]
+            fw = next((w[3:] for w in words if w.startswith("FW=")), None)
+            if fw:
+                bridge.append(f"fw {fw}")
+            self._conn_parts = (port, bridge)
+            if detection is not None:
+                self._apply_detection(detection)
+            self._refresh_info()
             self.start_time = time.monotonic()
             self.history.clear()
             self.connect_btn.configure(text="Disconnect", style="TButton")
             self.read_info_btn.configure(state="normal")
-            words = info.split()
-            parts = [port, self.chip.key, f"bridge v{words[1]}" if len(words) > 1 else "bridge"]
-            fw = next((w[3:] for w in words if w.startswith("FW=")), None)
-            if fw:
-                parts.append(f"fw {fw}")
-            self.info_var.set(" · ".join(parts))
             self._status(f"Connected to {port}")
             self._console_print(f"connected: {info}", "note")
             self._show_dashboard(True)
