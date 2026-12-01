@@ -94,6 +94,21 @@ class BridgeTests(unittest.TestCase):
             b.read_word(0x09)
         self.assertEqual(cm.exception.code, "PORT")
 
+    def test_wait_finds_gauge(self):
+        import argparse
+        from sbslink.cli import cmd_wait
+
+        b = make_bridge({"RW 09": "OK 2EE0"})
+        cmd_wait(b, argparse.Namespace(addr="0B", interval=0, timeout=1))  # returns, no exit
+
+    def test_wait_ignores_noise(self):
+        import argparse
+        from sbslink.cli import cmd_wait
+
+        b = make_bridge({"RW 09": "OK FFFF", "SCAN": "OK 08"})  # stray ACKs, garbage data
+        with self.assertRaises(SystemExit):
+            cmd_wait(b, argparse.Namespace(addr="0B", interval=0, timeout=0.05))
+
     def test_signed_current(self):
         b = make_bridge({"RW 0A": "OK FFFF"})
         reg = next(r for r in sbs.TELEMETRY if r.name == "current")

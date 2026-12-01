@@ -128,6 +128,7 @@ with `--port COM3`, `--port /dev/ttyUSB0` or `$SBSLINK_PORT`.
 | `sbslink ports` | List serial ports |
 | `sbslink chips` | List supported chip families and their service operations |
 | `sbslink ping` / `scan` | Check the bridge, list bus addresses |
+| `sbslink wait` | Poll until the gauge answers (waking a pack, checking wiring) |
 | `sbslink detect [--query]` | Identify the chip family |
 | `sbslink status` | Read telemetry once |
 | `sbslink dump` | Read everything readable → `logs/dump-*.json` |

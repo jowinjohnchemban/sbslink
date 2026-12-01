@@ -65,6 +65,41 @@ def cmd_scan(b: Bridge, a) -> None:
     print("ACK at: " + (" ".join(f"0x{x:02X}" for x in found) or "none"))
 
 
+def cmd_wait(b: Bridge, a) -> None:
+    """Poll the gauge until it answers: for waking a pack on a charger or debugging wiring.
+
+    Success needs two consecutive plausible Voltage (0x09) reads, so a noisy bus
+    that produces stray ACKs is not mistaken for a gauge.
+    """
+    addr = int(a.addr, 16)
+    print(f"Waiting for a gauge at 0x{addr:02X} (Ctrl+C to stop)...")
+    start = time.monotonic()
+    good = 0
+    tries = 0
+    try:
+        while a.timeout == 0 or time.monotonic() - start < a.timeout:
+            tries += 1
+            elapsed = time.monotonic() - start
+            try:
+                mv = b.read_word(0x09)
+                good = good + 1 if 0 < mv < 0xFFFF else 0
+                if good >= 2:
+                    print(f"Gauge answered after {elapsed:.0f}s: Voltage = {mv} mV. "
+                          f"Next: sbslink --chip auto dump")
+                    return
+            except BridgeError as e:
+                if e.code == "PORT":
+                    raise
+                good = 0
+                if tries % 10 == 1:
+                    found = " ".join(f"0x{x:02X}" for x in b.scan()) or "none"
+                    print(f"{elapsed:6.0f}s  no answer ({e.code}); bus scan: {found}")
+            time.sleep(a.interval)
+    except KeyboardInterrupt:
+        sys.exit("stopped")
+    sys.exit(f"no answer after {a.timeout:.0f}s; check wiring (docs/wiring.md) or wake the pack on its charger")
+
+
 def cmd_chips() -> None:
     for f in FAMILIES.values():
         ops = ", ".join(f.service_ops) or "none"
@@ -213,6 +248,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("ping", help="check the bridge").set_defaults(fn=cmd_ping)
     sub.add_parser("scan", help="list ACKing bus addresses").set_defaults(fn=cmd_scan)
 
+    s = sub.add_parser("wait", help="poll until the gauge answers (waking a pack, checking wiring)")
+    s.add_argument("--interval", type=float, default=1.0, help="seconds between attempts")
+    s.add_argument("--timeout", type=float, default=0, help="give up after N seconds (0 = never)")
+    s.set_defaults(fn=cmd_wait)
+
     s = sub.add_parser("detect", help="identify the gauge chip family")
     s.add_argument("--query", action="store_true",
                    help="also send the documented DeviceType query (ManufacturerAccess read request)")
@@ -272,7 +312,7 @@ def main(argv: list[str] | None = None) -> None:
         with Bridge(port, a.baud, trace=trace) as b:
             if a.addr.upper() != "0B":
                 b.set_address(int(a.addr, 16))
-            if auto and a.command != "detect":
+            if auto and a.command not in ("detect", "wait"):
                 d = detect(b, query=True)
                 if d.family and d.confidence in ("medium", "high"):
                     a.chip = FAMILIES[d.family]
