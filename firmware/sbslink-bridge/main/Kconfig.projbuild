@@ -1,0 +1,30 @@
+menu "SBSLink bridge"
+
+    config SBSLINK_SDA_GPIO
+        int "SMBus SDA GPIO"
+        default 21
+
+    config SBSLINK_SCL_GPIO
+        int "SMBus SCL GPIO"
+        default 22
+
+    config SBSLINK_SMBUS_HZ
+        int "SMBus clock (Hz)"
+        range 10000 100000
+        default 100000
+
+    config SBSLINK_INTERNAL_PULLUPS
+        bool "Enable ESP32 internal pull-ups on SDA/SCL"
+        default y
+        help
+            Weak (~45 kOhm) pull-ups, matching what the Arduino Wire library
+            does. The pack normally has its own pull-ups.
+
+    config SBSLINK_ENABLE_WRITES
+        bool "Allow SMBus writes (WW/WB) through the bridge"
+        default n
+        help
+            Off = read-only bridge. On = writes are possible but rejected
+            until the PC sends ARM; a reset or DISARM clears it.
+
+endmenu
