@@ -16,7 +16,8 @@ BG = "#0A1224"        # window
 HEADER = "#070D1C"    # header / status bar
 CARD = "#111C33"      # cards, tables
 CARD_HI = "#18253F"   # hover, inputs, secondary buttons
-BORDER = "#22324F"
+BORDER = "#22324F"    # decorative dividers / card outlines
+EDGE_CTL = "#5A6F94"  # interactive control boundaries: >= 3:1 on every surface (WCAG 1.4.11)
 
 # Text (all >= 4.5:1 on CARD)
 TEXT = "#E8EEF7"
@@ -35,6 +36,16 @@ AMBER_BG = "#33270B"
 
 ON_ACCENT = "#06121F"  # text on sky/emerald buttons
 SEL_BG = "#0C2A3D"     # selected tab / list row / segment: sky tint
+SEL_ROW = "#1D3557"    # selected table row / text selection
+ROW_ALT = "#0E1830"    # zebra stripe on tables
+VIOLET = "#A78BFA"     # 4th data series
+SERIES = (EMERALD, SKY, AMBER, VIOLET)  # categorical order for multi-series charts (cells 1-4)
+
+# Type scale (points; Tk scales with display DPI). Use these, not literal sizes.
+OVERLINE, CAPTION, BODY, LEAD, TITLE, ICON, HEADING, DISPLAY_SM, DISPLAY = 8, 9, 10, 11, 12, 13, 16, 18, 22
+
+# Spacing scale (pixels): layout gaps and paddings come from this 4-px rhythm.
+SPACE = (0, 2, 4, 8, 12, 16, 24, 32)
 
 if sys.platform == "win32":
     FAMILY, MONO = "Segoe UI", "Consolas"
@@ -90,30 +101,34 @@ def apply(root: tk.Tk) -> ttk.Style:
     s.configure("Section.TLabel", foreground=MUTED, font=font(9, "bold"))
 
     # Buttons: secondary (default), primary (sky), danger-ish ghost
-    s.configure("TButton", background=CARD_HI, foreground=TEXT, bordercolor=BORDER, lightcolor=CARD_HI,
+    # Focus (WCAG 2.4.7): keyboard focus changes the control edge to TEXT (light) on dark
+    # controls, and to a dark inner ring on the sky primary button.
+    s.configure("TButton", background=CARD_HI, foreground=TEXT, bordercolor=EDGE_CTL, lightcolor=CARD_HI,
                 darkcolor=CARD_HI, padding=(14, 7), focusthickness=0, relief="flat")
     s.map("TButton",
           background=[("disabled", CARD), ("pressed", BORDER), ("active", BORDER)],
           foreground=[("disabled", FAINT)],
-          bordercolor=[("focus", SKY)])
+          bordercolor=[("focus", TEXT), ("disabled", BORDER)])
     s.configure("Accent.TButton", background=SKY, foreground=ON_ACCENT, bordercolor=SKY, lightcolor=SKY,
                 darkcolor=SKY, font=font(10, "bold"))
     s.map("Accent.TButton",
           background=[("disabled", CARD_HI), ("pressed", SKY_HI), ("active", SKY_HI)],
           foreground=[("disabled", FAINT)],
-          lightcolor=[("active", SKY_HI)], darkcolor=[("active", SKY_HI)])
-    s.configure("Icon.TButton", padding=(8, 3), font=(FAMILY, 13))
+          bordercolor=[("focus", ON_ACCENT), ("disabled", BORDER)],
+          lightcolor=[("focus", ON_ACCENT), ("active", SKY_HI)],
+          darkcolor=[("focus", ON_ACCENT), ("active", SKY_HI)])
+    s.configure("Icon.TButton", padding=(8, 3), font=(FAMILY, ICON))
 
     # Inputs
     for widget in ("TCombobox", "TSpinbox", "TEntry"):
         s.configure(widget, fieldbackground=CARD_HI, background=CARD_HI, foreground=TEXT, arrowcolor=MUTED,
-                    bordercolor=BORDER, lightcolor=CARD_HI, darkcolor=CARD_HI, padding=(8, 5),
+                    bordercolor=EDGE_CTL, lightcolor=CARD_HI, darkcolor=CARD_HI, padding=(8, 5),
                     insertcolor=TEXT)
         s.map(widget,
               fieldbackground=[("readonly", CARD_HI), ("disabled", CARD)],
               background=[("pressed", BORDER), ("active", CARD_HI), ("readonly", CARD_HI)],  # arrow area
               foreground=[("disabled", FAINT), ("readonly", TEXT)],
-              bordercolor=[("focus", SKY), ("hover", "#2E4266")],
+              bordercolor=[("focus", SKY), ("hover", MUTED)],
               lightcolor=[("pressed", CARD_HI), ("focus", CARD_HI)],
               darkcolor=[("pressed", CARD_HI), ("focus", CARD_HI)],
               arrowcolor=[("pressed", SKY), ("hover", TEXT)],
@@ -137,7 +152,8 @@ def apply(root: tk.Tk) -> ttk.Style:
           foreground=[("selected", SKY), ("active", TEXT)],
           lightcolor=[("selected", SEL_BG), ("active", CARD_HI)],
           darkcolor=[("selected", SEL_BG), ("active", CARD_HI)],
-          bordercolor=[("selected", SEL_BG), ("active", CARD_HI)],
+          # selected tab: sky outline (state visible by more than colour tint); keyboard focus: light outline
+          bordercolor=[("selected", "focus", TEXT), ("selected", SKY), ("active", CARD_HI)],
           expand=[("selected", (0, 0, 0, 0))])
     s.layout("TNotebook", [("Notebook.client", {"sticky": "nswe"})])
     # drop the dashed focus ring on tabs
@@ -146,19 +162,19 @@ def apply(root: tk.Tk) -> ttk.Style:
             ("Notebook.label", {"side": "top", "sticky": ""})]})]})])
 
     # Segmented toggles (chart view / time window), ECharts-toolbox style
-    s.configure("Seg.Toolbutton", background=CARD_HI, foreground=MUTED, padding=(12, 5), borderwidth=0,
-                bordercolor=CARD_HI, lightcolor=CARD_HI, darkcolor=CARD_HI, font=font(9, "bold"),
-                anchor="center")
+    s.configure("Seg.Toolbutton", background=CARD_HI, foreground=MUTED, padding=(12, 5), borderwidth=1,
+                bordercolor=EDGE_CTL, lightcolor=CARD_HI, darkcolor=CARD_HI, font=font(9, "bold"),
+                anchor="center", focusthickness=0)
     s.map("Seg.Toolbutton",
           background=[("selected", SEL_BG), ("active", BORDER)],
           foreground=[("selected", SKY), ("active", TEXT)],
           lightcolor=[("selected", SEL_BG)], darkcolor=[("selected", SEL_BG)],
-          bordercolor=[("selected", SEL_BG)])
+          bordercolor=[("focus", TEXT), ("selected", SKY)])
 
     # Tables
     s.configure("Treeview", background=CARD, fieldbackground=CARD, foreground=TEXT, rowheight=28,
                 bordercolor=CARD, lightcolor=CARD, darkcolor=CARD, borderwidth=0, font=font(10))
-    s.map("Treeview", background=[("selected", "#1D3557")], foreground=[("selected", TEXT)])
+    s.map("Treeview", background=[("selected", SEL_ROW)], foreground=[("selected", TEXT)])
     s.configure("Treeview.Heading", background=CARD_HI, foreground=MUTED, relief="flat", padding=(3, 6),
                 font=font(9, "bold"), bordercolor=CARD_HI, lightcolor=CARD_HI, darkcolor=CARD_HI)
     s.map("Treeview.Heading", background=[("active", BORDER)])

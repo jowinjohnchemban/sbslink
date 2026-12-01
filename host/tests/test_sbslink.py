@@ -182,6 +182,15 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(split_value("pf_status", {"error": "NACK not acknowledged"}),
                          ("not readable (NACK)", ""))
 
+    def test_gui_error_copy_says_how_to_fix(self):
+        from sbslink.gui import connect_error_text, read_error_text
+
+        self.assertIn("flashed with the sbslink-bridge firmware",
+                      connect_error_text("COM3", BridgeError("NOBRIDGE", "x")))
+        self.assertIn("Close other programs", connect_error_text("COM3", BridgeError("PORT", "x")))
+        self.assertIn("Reconnect", read_error_text(BridgeError("PORT", "lost")))
+        self.assertIn("Check the wiring", read_error_text(BridgeError("NACK", "not acknowledged")))
+
     def test_chart_ticks(self):
         from sbslink import charts
 

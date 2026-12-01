@@ -21,6 +21,13 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont
 from . import theme as T
 
 SCALE = 2  # supersampling factor
+UI_SCALE = 1.0  # display scaling (1.0 at 96 DPI); text sizes follow it
+
+
+def set_ui_scale(scale: float) -> None:
+    global UI_SCALE
+    UI_SCALE = max(0.75, min(3.0, scale))
+    _font.cache_clear()
 
 
 @dataclass
@@ -82,10 +89,10 @@ def _font(size: int, bold: bool = False):
                  else ["DejaVuSans.ttf", "LiberationSans-Regular.ttf"])
     for name in names:
         try:
-            return ImageFont.truetype(name, size * SCALE)
+            return ImageFont.truetype(name, round(size * SCALE * UI_SCALE))
         except OSError:
             continue
-    return ImageFont.load_default(size * SCALE)
+    return ImageFont.load_default(round(size * SCALE * UI_SCALE))
 
 
 def nice_ticks(lo: float, hi: float, n: int = 5) -> tuple[float, float, list[float]]:
@@ -184,7 +191,7 @@ def _area(img: Image.Image, poly: list[tuple[float, float]], color: str, top: fl
 
 
 def _badge(d: ImageDraw.ImageDraw, x: float, y: float, text: str, color: str, anchor_right: bool = False) -> None:
-    f = _font(9, True)
+    f = _font(T.CAPTION, True)
     tw = d.textlength(text, font=f)
     pad = 5 * SCALE
     x0 = x - tw - 2 * pad if anchor_right else x
@@ -208,11 +215,11 @@ def line_chart(width: int, height: int, series: list[Series], *, title: str = ""
     fixed = fixed or {}
 
     # title + legend (ECharts: title left, legend right)
-    d.text((20 * S, 22 * S), title, font=_font(12, True), fill=T.TEXT, anchor="lm")
+    d.text((20 * S, 22 * S), title, font=_font(T.TITLE, True), fill=T.TEXT, anchor="lm")
     lx = W - 20 * S
     for s in reversed(series):
-        tw = d.textlength(s.name, font=_font(9))
-        d.text((lx, 22 * S), s.name, font=_font(9), fill=T.MUTED, anchor="rm")
+        tw = d.textlength(s.name, font=_font(T.CAPTION))
+        d.text((lx, 22 * S), s.name, font=_font(T.CAPTION), fill=T.MUTED, anchor="rm")
         lx -= tw + 8 * S
         d.rounded_rectangle([lx - 14 * S, 19 * S, lx, 25 * S], radius=3 * S, fill=s.color)
         lx -= 30 * S
@@ -223,7 +230,7 @@ def line_chart(width: int, height: int, series: list[Series], *, title: str = ""
     y0, y1 = 60 * S, H - 34 * S
     layout = Layout(x0 / S, y0 / S, x1 / S, y1 / S, series=series)
     if not pts_all:
-        d.text((W / 2, H / 2), empty, font=_font(10), fill=T.FAINT, anchor="mm")
+        d.text((W / 2, H / 2), empty, font=_font(T.BODY), fill=T.FAINT, anchor="mm")
         return img.resize((width, height), Image.LANCZOS), layout
 
     t_last = max(s.points[-1][0] for s in pts_all)
@@ -270,21 +277,21 @@ def line_chart(width: int, height: int, series: list[Series], *, title: str = ""
             d.line([(x0, y), (x1, y)], fill=grid, width=S)
         else:
             _dashed_hline(d, x0, x1, y, grid, S, (4, 4))
-        d.text((x0 - 10 * S, y), _tick_label(v, step0), font=_font(9), fill=T.FAINT, anchor="rm")
+        d.text((x0 - 10 * S, y), _tick_label(v, step0), font=_font(T.CAPTION), fill=T.FAINT, anchor="rm")
     if has_right:
         tk1 = ticks[1]
         step1 = tk1[1] - tk1[0] if len(tk1) > 1 else 1
         for v in tk1:
-            d.text((x1 + 10 * S, Y(v, 1)), _tick_label(v, step1), font=_font(9), fill=T.FAINT, anchor="lm")
+            d.text((x1 + 10 * S, Y(v, 1)), _tick_label(v, step1), font=_font(T.CAPTION), fill=T.FAINT, anchor="lm")
     if units[0]:
-        d.text((x0 - 10 * S, y0 - 14 * S), units[0], font=_font(9, True), fill=T.MUTED, anchor="rm")
+        d.text((x0 - 10 * S, y0 - 14 * S), units[0], font=_font(T.CAPTION, True), fill=T.MUTED, anchor="rm")
     if has_right and units[1]:
-        d.text((x1 + 10 * S, y0 - 14 * S), units[1], font=_font(9, True), fill=T.MUTED, anchor="lm")
+        d.text((x1 + 10 * S, y0 - 14 * S), units[1], font=_font(T.CAPTION, True), fill=T.MUTED, anchor="lm")
     for t in time_ticks(t0, t1):
         x = X(t)
         d.line([(x, y1), (x, y1 + 4 * S)], fill=grid, width=S)
         anchor = "rm" if x > x1 - 16 * S else "lm" if x < x0 + 16 * S else "mm"  # keep edge labels inside
-        d.text((x, y1 + 14 * S), fmt_time(t), font=_font(9), fill=T.FAINT, anchor=anchor)
+        d.text((x, y1 + 14 * S), fmt_time(t), font=_font(T.CAPTION), fill=T.FAINT, anchor=anchor)
 
     # mark lines (thresholds)
     for m in marks:
@@ -292,7 +299,7 @@ def line_chart(width: int, height: int, series: list[Series], *, title: str = ""
         if lo <= m.value <= hi:
             y = Y(m.value, m.axis)
             _dashed_hline(d, x0, x1, y, _rgb(m.color), S + 1, (6, 5))
-            d.text((x0 + 8 * S, y - 9 * S), m.label, font=_font(9, True), fill=m.color, anchor="lm")
+            d.text((x0 + 8 * S, y - 9 * S), m.label, font=_font(T.CAPTION, True), fill=m.color, anchor="lm")
 
     # areas first, then lines on top
     plot_pts = {}
@@ -322,7 +329,7 @@ def line_chart(width: int, height: int, series: list[Series], *, title: str = ""
                 d.ellipse([x - 3 * S, y - 3 * S, x + 3 * S, y + 3 * S], fill=s.color)
                 label = ("max " if above else "min ") + fmt_value(v, s.digits)
                 d.text((min(max(x, x0 + 30 * S), x1 - 30 * S), y + (-12 if above else 12) * S), label,
-                       font=_font(8, True), fill=T.MUTED, anchor="mm")
+                       font=_font(T.OVERLINE, True), fill=T.MUTED, anchor="mm")
     badges = []
     for s in primary:
         t, v = visible[id(s)][-1]
@@ -351,9 +358,9 @@ def cell_bars(width: int, height: int, cells_mv: list[int], *, title: str = "Cel
     W, H = max(width, 50) * S, max(height, 50) * S
     img = Image.new("RGBA", (W, H), _rgb(T.CARD) + (255,))
     d = ImageDraw.Draw(img)
-    d.text((20 * S, 22 * S), title, font=_font(12, True), fill=T.TEXT, anchor="lm")
+    d.text((20 * S, 22 * S), title, font=_font(T.TITLE, True), fill=T.TEXT, anchor="lm")
     if not cells_mv:
-        d.text((W / 2, H / 2), "No per-cell voltages", font=_font(10), fill=T.FAINT, anchor="mm")
+        d.text((W / 2, H / 2), "No per-cell voltages", font=_font(T.BODY), fill=T.FAINT, anchor="mm")
         return img.resize((width, height), Image.LANCZOS)
 
     lo_c, hi_c = min(cells_mv), max(cells_mv)
@@ -371,19 +378,19 @@ def cell_bars(width: int, height: int, cells_mv: list[int], *, title: str = "Cel
     grid = _rgb(T.BORDER)
     for v in ticks:
         _dashed_hline(d, x0, x1, Y(v), grid, S, (4, 4))
-        d.text((x0 - 8 * S, Y(v)), _tick_label(v / 1000, step / 1000), font=_font(9), fill=T.FAINT, anchor="rm")
+        d.text((x0 - 8 * S, Y(v)), _tick_label(v / 1000, step / 1000), font=_font(T.CAPTION), fill=T.FAINT, anchor="rm")
     n = len(cells_mv)
     slot = (x1 - x0) / n
     bw = min(slot * 0.5, 56 * S)
-    colors = [T.EMERALD, T.SKY, T.AMBER, "#A78BFA"]
+    colors = T.SERIES
     for i, mv in enumerate(cells_mv):
         cx = x0 + slot * (i + 0.5)
         color = tone if (mv == lo_c and delta >= 30) else colors[i % len(colors)]
         top = Y(mv)
         d.rounded_rectangle([cx - bw / 2, top, cx + bw / 2, y1], radius=5 * S, fill=color)
         d.rectangle([cx - bw / 2, y1 - 5 * S, cx + bw / 2, y1], fill=color)
-        d.text((cx, top - 10 * S), f"{mv / 1000:.3f}", font=_font(9, True), fill=T.TEXT, anchor="mm")
-        d.text((cx, y1 + 14 * S), f"Cell {i + 1}", font=_font(9), fill=T.FAINT, anchor="mm")
+        d.text((cx, top - 10 * S), f"{mv / 1000:.3f}", font=_font(T.CAPTION, True), fill=T.TEXT, anchor="mm")
+        d.text((cx, y1 + 14 * S), f"Cell {i + 1}", font=_font(T.CAPTION), fill=T.FAINT, anchor="mm")
     d.line([(x0, y1), (x1, y1)], fill=grid, width=S)
     return img.resize((width, height), Image.LANCZOS)
 

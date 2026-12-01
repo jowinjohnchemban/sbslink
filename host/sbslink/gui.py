@@ -99,15 +99,15 @@ class MetricCard(tk.Frame):
         body = tk.Frame(self, background=T.CARD, padx=16, pady=8 if compact else 12)
         body.pack(fill="both", expand=True)
         tk.Label(body, text=caption.upper(), background=T.CARD, foreground=T.MUTED,
-                 font=T.font(8, "bold")).pack(anchor="w")
+                 font=T.font(T.OVERLINE, "bold")).pack(anchor="w")
         row = tk.Frame(body, background=T.CARD)
         row.pack(anchor="w", pady=(2 if compact else 4, 0))
         self.value = tk.Label(row, text="—", background=T.CARD, foreground=T.TEXT,
-                              font=T.font(18 if compact else 22, "bold"))
+                              font=T.font(T.DISPLAY_SM if compact else T.DISPLAY, "bold"))
         self.value.pack(side="left")
-        self.unit = tk.Label(row, text=unit, background=T.CARD, foreground=T.MUTED, font=T.font(11))
-        self.unit.pack(side="left", padx=(6, 0), pady=(6 if compact else 10, 0))
-        self.sub = tk.Label(body, text=" ", background=T.CARD, foreground=T.FAINT, font=T.font(9), anchor="w")
+        self.unit = tk.Label(row, text=unit, background=T.CARD, foreground=T.MUTED, font=T.font(T.LEAD))
+        self.unit.pack(side="left", padx=(6, 0), pady=(6 if compact else 10, 0))  # optical: unit on number baseline
+        self.sub = tk.Label(body, text=" ", background=T.CARD, foreground=T.FAINT, font=T.font(T.CAPTION), anchor="w")
         self.sub.pack(anchor="w", fill="x")
         self.fraction: float | None = None
         self.bar_color = accent
@@ -120,7 +120,7 @@ class MetricCard(tk.Frame):
         self._spark_photo = None
         if spark:  # ECharts-style mini area line of recent samples
             self.spark = tk.Label(body, background=T.CARD, bd=0, height=1)
-            self.spark.pack(fill="x", pady=(6, 0))
+            self.spark.pack(fill="x", pady=(8, 0))
 
     def set_spark(self, values: list[float], color: str | None = None) -> None:
         if not self.spark:
@@ -241,7 +241,26 @@ class ChartView(tk.Canvas):
             if color:
                 self.create_oval(bx + 12, ty - 4, bx + 20, ty + 4, fill=color, outline=color, tags="hover")
             self.create_text(bx + (28 if color else 12), ty, text=text, anchor="w", tags="hover",
-                             fill=T.TEXT if color else T.MUTED, font=T.font(9, "bold" if color else "normal"))
+                             fill=T.TEXT if color else T.MUTED, font=T.font(T.CAPTION, "bold" if color else "normal"))
+
+
+def connect_error_text(port: str, error) -> str:
+    """What happened + why + how to fix, for a failed connect."""
+    code = getattr(error, "code", "")
+    if code == "NOBRIDGE":
+        return (f"No SBSLink bridge answered on {port}.\n\nCheck that the ESP32 is plugged in and "
+                "flashed with the sbslink-bridge firmware (see Help > Wiring guide).")
+    if code == "PORT":
+        return (f"{port} is busy or unavailable.\n\nClose other programs using it (serial monitors, "
+                "another SBSLink window), or unplug and replug the ESP32, then try again.")
+    return f"Couldn't connect on {port}: {error}\n\nCheck the USB cable and try again."
+
+
+def read_error_text(error) -> str:
+    code = getattr(error, "code", "")
+    if code == "PORT":
+        return "Lost connection to the bridge (USB unplugged?). Reconnect it, then press Connect."
+    return f"Couldn't read the pack: {error}. Check the wiring, then try again."
 
 
 def _port_name(p) -> str:
@@ -253,7 +272,7 @@ def _port_name(p) -> str:
 
 
 def _section(master, text: str, bg: str = T.BG) -> tk.Label:
-    return tk.Label(master, text=text.upper(), background=bg, foreground=T.MUTED, font=T.font(8, "bold"))
+    return tk.Label(master, text=text.upper(), background=bg, foreground=T.MUTED, font=T.font(T.OVERLINE, "bold"))
 
 
 def split_value(name: str, r: dict) -> tuple[str, str]:
@@ -288,9 +307,9 @@ def _make_tree(master, hierarchical: bool = False) -> ttk.Treeview:
     tree.column("cmd", width=110, stretch=False)
     tree.column("value", width=340, stretch=False)
     tree.column("raw", width=120)   # last column takes the slack, so Raw stays next to Value
-    tree.tag_configure("odd", background="#0E1830")
+    tree.tag_configure("odd", background=T.ROW_ALT)
     tree.tag_configure("err", foreground=T.FAINT)
-    tree.tag_configure("section", foreground=T.SKY, font=T.font(10, "bold"))
+    tree.tag_configure("section", foreground=T.SKY, font=T.font(T.BODY, "bold"))
     sb = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
     tree.configure(yscrollcommand=sb.set)
     sb.pack(side="right", fill="y")
@@ -308,6 +327,8 @@ class App(tk.Tk):
         self.title("SBSLink")
         self._fit_to_screen()
         T.apply(self)
+        # chart text follows Windows display scaling like the rest of the UI (tk scaling is px/pt)
+        charts.set_ui_scale(float(self.tk.call("tk", "scaling")) / (96 / 72))
         self._set_icon()
 
         self.results: queue.Queue = queue.Queue()
@@ -404,38 +425,40 @@ class App(tk.Tk):
         win.title("About SBSLink")
         win.resizable(False, False)
         win.transient(self)
-        frame = tk.Frame(win, background=T.CARD, padx=28, pady=24)
+        frame = tk.Frame(win, background=T.CARD, padx=24, pady=24)
         frame.pack()
         if self._icon_img:
             tk.Label(frame, image=self._icon_img, background=T.CARD).pack()
         title = tk.Frame(frame, background=T.CARD)
-        title.pack(pady=(10, 0))
+        title.pack(pady=(12, 0))
         for text, color in (("SBS", T.EMERALD), ("Link", T.SKY)):
-            tk.Label(title, text=text, background=T.CARD, foreground=color, font=T.font(18, "bold"),
+            tk.Label(title, text=text, background=T.CARD, foreground=color, font=T.font(T.HEADING, "bold"),
                      padx=0, bd=0).pack(side="left")
         tk.Label(frame, text=f"Version {__version__} · build {commit()}", background=T.CARD,
                  foreground=T.MUTED).pack()
         tk.Label(frame, justify="center", wraplength=380, background=T.CARD, foreground=T.TEXT, text=(
             "Talk to any smart battery's BMS: read, diagnose, log and service SBS gauges "
-            "through an ESP32 USB-SMBus bridge.")).pack(pady=(12, 6))
+            "through an ESP32 USB-SMBus bridge.")).pack(pady=(12, 8))
         tk.Label(frame, justify="center", wraplength=380, background=T.CARD, foreground=T.AMBER, text=(
             "This window never writes to the gauge. Lithium-ion packs can catch fire: "
-            "read the wiring guide before connecting one.")).pack(pady=(0, 10))
+            "read the wiring guide before connecting one.")).pack(pady=(0, 12))
         link = tk.Label(frame, text=REPO_URL, background=T.CARD, foreground=T.SKY, cursor="hand2")
         link.pack()
         link.bind("<Button-1>", lambda e: webbrowser.open(REPO_URL))
         tk.Label(frame, text="MIT License · © SBSLink contributors", background=T.CARD,
-                 foreground=T.FAINT).pack(pady=(6, 14))
+                 foreground=T.FAINT).pack(pady=(8, 16))
         ttk.Button(frame, text="Close", command=win.destroy).pack()
         win.grab_set()
 
     # -- layout -----------------------------------------------------------
     def _build_ui(self) -> None:
         self.bind_all("<F1>", lambda e: self.show_about())
+        self.bind_all("<F5>", lambda e: self.refresh_ports())
         self._build_menubar()
         self._build_header()
         self._build_statusbar()
         self.tabs = ttk.Notebook(self)
+        self.tabs.enable_traversal()   # Ctrl+Tab / Ctrl+Shift+Tab between tabs
         self.tabs.pack(fill="both", expand=True, padx=16, pady=(12, 8))
         self._build_dashboard_tab()
         self._build_chart_tab()
@@ -445,38 +468,42 @@ class App(tk.Tk):
         self._show_dashboard(False)
 
     def _build_header(self) -> None:
-        bar = tk.Frame(self, background=T.HEADER, padx=16, pady=10)
+        bar = tk.Frame(self, background=T.HEADER, padx=16, pady=8)
         bar.pack(fill="x")
         if self._logo_small:
             tk.Label(bar, image=self._logo_small, background=T.HEADER).pack(side="left")
         word = tk.Frame(bar, background=T.HEADER)
-        word.pack(side="left", padx=(10, 0))
+        word.pack(side="left", padx=(8, 0))
         for text, color in (("SBS", T.EMERALD), ("Link", T.SKY)):
-            tk.Label(word, text=text, background=T.HEADER, foreground=color, font=T.font(15, "bold"),
+            tk.Label(word, text=text, background=T.HEADER, foreground=color, font=T.font(T.HEADING, "bold"),
                      padx=0, bd=0).pack(side="left")
 
-        self.pill = tk.Label(bar, font=T.font(9, "bold"), padx=12, pady=4, width=13)  # fixed: no header shift
+        self.pill = tk.Label(bar, font=T.font(T.CAPTION, "bold"), padx=12, pady=4, width=13)  # fixed: no header shift
         self.pill.pack(side="right")
         self.connect_btn = ttk.Button(bar, text="Connect", style="Accent.TButton", command=self.toggle_connect)
-        self.connect_btn.pack(side="right", padx=(0, 14))
+        self.connect_btn.pack(side="right", padx=(0, 16))
 
         self.chip_var = tk.StringVar(value="auto" if self.auto_chip else self.chip.key)
         chip_box = ttk.Combobox(bar, textvariable=self.chip_var, values=["auto", *FAMILIES], width=9,
                                 state="readonly")
-        chip_box.pack(side="right", padx=(6, 14))
+        chip_box.pack(side="right", padx=(8, 16))
         chip_box.bind("<<ComboboxSelected>>", lambda e: self.on_chip_change())
         tk.Label(bar, text="Chip", background=T.HEADER, foreground=T.MUTED).pack(side="right")
 
-        ttk.Button(bar, text="⟳", width=3, style="Icon.TButton", command=self.refresh_ports).pack(
-            side="right", padx=(4, 14))
+        refresh = ttk.Button(bar, text="⟳", width=3, style="Icon.TButton", command=self.refresh_ports)
+        refresh.pack(side="right", padx=(4, 16))
         self.port_var = tk.StringVar()
         self.port_box = ttk.Combobox(bar, textvariable=self.port_var, width=30, state="readonly")
-        self.port_box.pack(side="right", padx=(6, 0))
+        self.port_box.pack(side="right", padx=(8, 0))
         tk.Label(bar, text="Port", background=T.HEADER, foreground=T.MUTED).pack(side="right")
         self._set_pill("offline")
+        # The bar packs from the right, so creation order is reversed; Tab follows stacking
+        # order, so raise the controls in reading order: Port, refresh, Chip, Connect.
+        for w in (self.port_box, refresh, chip_box, self.connect_btn):
+            w.lift()
 
     def _build_statusbar(self) -> None:
-        bar = tk.Frame(self, background=T.HEADER, padx=16, pady=6)
+        bar = tk.Frame(self, background=T.HEADER, padx=16, pady=8)
         bar.pack(side="bottom", fill="x")
         self.status_var = tk.StringVar(value="Not connected")
         tk.Label(bar, textvariable=self.status_var, background=T.HEADER, foreground=T.MUTED,
@@ -490,13 +517,13 @@ class App(tk.Tk):
 
         # Empty state (disconnected)
         self.empty = tk.Frame(tab, background=T.BG)
-        card = tk.Frame(self.empty, background=T.CARD, padx=36, pady=30, highlightthickness=1,
+        card = tk.Frame(self.empty, background=T.CARD, padx=32, pady=32, highlightthickness=1,
                         highlightbackground=T.BORDER)
         card.place(relx=0.5, rely=0.45, anchor="center")
         if self._icon_img:
             tk.Label(card, image=self._icon_img, background=T.CARD).pack()
         tk.Label(card, text="Connect to a battery's BMS", background=T.CARD, foreground=T.TEXT,
-                 font=T.font(16, "bold")).pack(pady=(12, 2))
+                 font=T.font(T.HEADING, "bold")).pack(pady=(12, 2))
         tk.Label(card, text="SBSLink reads smart-battery gauges over SMBus through an ESP32 bridge.",
                  background=T.CARD, foreground=T.MUTED).pack(pady=(0, 16))
         steps = [
@@ -506,24 +533,24 @@ class App(tk.Tk):
         ]
         for n, text in enumerate(steps, 1):
             row = tk.Frame(card, background=T.CARD)
-            row.pack(anchor="w", pady=3)
+            row.pack(anchor="w", pady=4)
             tk.Label(row, text=str(n), width=2, background=T.CARD_HI, foreground=T.SKY,
-                     font=T.font(10, "bold")).pack(side="left")
-            tk.Label(row, text=text, background=T.CARD, foreground=T.TEXT).pack(side="left", padx=(10, 0))
+                     font=T.font(T.BODY, "bold")).pack(side="left")
+            tk.Label(row, text=text, background=T.CARD, foreground=T.TEXT).pack(side="left", padx=(12, 0))
         buttons = tk.Frame(card, background=T.CARD)
-        buttons.pack(pady=(20, 0))
+        buttons.pack(pady=(24, 0))
         ttk.Button(buttons, text="Connect", style="Accent.TButton", command=self.toggle_connect).pack(side="left")
         ttk.Button(buttons, text="Wiring guide",
                    command=lambda: webbrowser.open(DOCS_URL + "/wiring.md")).pack(side="left", padx=(8, 0))
         if demo.enabled():
             tk.Label(card, text="Developer demo enabled: pick the 'demo' port for a simulated pack.",
-                     background=T.CARD, foreground=T.AMBER, font=T.font(9)).pack(pady=(14, 0))
+                     background=T.CARD, foreground=T.AMBER, font=T.font(T.CAPTION)).pack(pady=(16, 0))
 
         # Live view (connected)
         self.live = tk.Frame(tab, background=T.BG)
-        self.banner = tk.Label(self.live, background=T.AMBER_BG, foreground=T.AMBER, anchor="w", padx=14, pady=8,
-                               text="Bridge connected, but no gauge answers at 0x0B. Check SMBD/SMBC/GND "
-                                    "wiring, or wake the pack on its charger.")
+        self.banner = tk.Label(self.live, background=T.AMBER_BG, foreground=T.AMBER, anchor="w", padx=16, pady=8,
+                               text="The bridge is connected, but no battery gauge answers (address 0x0B). Check the "
+                                    "SMBD, SMBC and GND wires, or wake the pack on its charger.")
         grid = tk.Frame(self.live, background=T.BG)
         grid.pack(fill="x", pady=(4, 0))
         self.grid_frame = grid
@@ -551,17 +578,17 @@ class App(tk.Tk):
         self.chips.pack(side="left", fill="x", expand=True)
 
         ctl = tk.Frame(self.live, background=T.BG)
-        ctl.pack(fill="x", pady=(10 if self.compact else 14, 8))
+        ctl.pack(fill="x", pady=(8 if self.compact else 16, 8))
         _section(ctl, "All registers").pack(side="left")
         self.record_btn = ttk.Button(ctl, text="●  Record CSV", command=self.toggle_recording)
         self.record_btn.pack(side="right")
         self.poll_btn = ttk.Button(ctl, text=PAUSE_TEXT, width=10, command=self.toggle_polling)
         self.poll_btn.pack(side="right", padx=(0, 8))
-        tk.Label(ctl, text="s", background=T.BG, foreground=T.MUTED).pack(side="right", padx=(4, 14))
+        tk.Label(ctl, text="s", background=T.BG, foreground=T.MUTED).pack(side="right", padx=(4, 16))
         self.interval_var = tk.DoubleVar(value=1.0)
         ttk.Spinbox(ctl, from_=0.5, to=60, increment=0.5, textvariable=self.interval_var,
                     width=5).pack(side="right")
-        tk.Label(ctl, text="Every", background=T.BG, foreground=T.MUTED).pack(side="right", padx=(0, 6))
+        tk.Label(ctl, text="Every", background=T.BG, foreground=T.MUTED).pack(side="right", padx=(0, 8))
 
         self.table = _make_tree(self.live)
         self.table.frame.pack(fill="both", expand=True)
@@ -578,19 +605,19 @@ class App(tk.Tk):
         views = tk.Frame(top, background=T.BG)
         views.pack(side="left")
         for name in CHART_VIEWS:
-            ttk.Radiobutton(views, text=name, value=name, variable=self.chart_view, style="Seg.Toolbutton", takefocus=False,
+            ttk.Radiobutton(views, text=name, value=name, variable=self.chart_view, style="Seg.Toolbutton",
                             command=self._refresh_chart).pack(side="left", padx=(0, 2))
 
         self.chart_window = tk.StringVar(value="5 min")
         windows = tk.Frame(top, background=T.BG)
         windows.pack(side="right")
         for name in CHART_WINDOWS:
-            ttk.Radiobutton(windows, text=name, value=name, variable=self.chart_window, style="Seg.Toolbutton", takefocus=False,
+            ttk.Radiobutton(windows, text=name, value=name, variable=self.chart_window, style="Seg.Toolbutton",
                             command=self._refresh_chart).pack(side="left", padx=(2, 0))
         tk.Label(top, text="Window", background=T.BG, foreground=T.MUTED).pack(side="right", padx=(0, 8))
 
         wrap = tk.Frame(tab, background=T.CARD, highlightthickness=1, highlightbackground=T.BORDER)
-        wrap.pack(fill="both", expand=True, pady=(10, 0))
+        wrap.pack(fill="both", expand=True, pady=(8, 0))
         self.chart = ChartView(wrap, self._chart_spec)
         self.chart.pack(fill="both", expand=True)
 
@@ -601,7 +628,7 @@ class App(tk.Tk):
         """Build the current chart from history (ECharts-like option per view)."""
         view = self.chart_view.get()
         window = CHART_WINDOWS.get(self.chart_window.get())
-        empty = "Waiting for data. Charts fill while the dashboard is live." if self.connected else \
+        empty = "Waiting for readings. Charts fill in as data arrives." if self.connected else \
             "Connect to a pack to see charts."
         common = dict(window=window, empty=empty)
         S = charts.Series
@@ -610,7 +637,7 @@ class App(tk.Tk):
                 S("Voltage", self._series("voltage", 1e-3), T.SKY, 0, area=True, unit="V", digits=3),
                 S("Current", self._series("current", 1e-3), T.AMBER, 1, unit="A", digits=3)])
         if view == "Cells":
-            colors = [T.EMERALD, T.SKY, T.AMBER, "#A78BFA"]
+            colors = T.SERIES
             series, latest = [], []
             for n in range(1, 5):
                 pts = self._series(f"cell{n}_voltage", 1e-3)
@@ -618,7 +645,8 @@ class App(tk.Tk):
                     series.append(S(f"Cell {n}", pts, colors[n - 1], unit="V", digits=3))
                     latest.append(round(pts[-1][1] * 1000))
             if self.connected and not self.chip.telemetry:
-                common["empty"] = "Per-cell voltages need a chip family that reports them (e.g. TI bq30z/bq40z)."
+                common["empty"] = ("This chip family doesn't report per-cell voltages. "
+                                   "Set Chip to auto to detect a supported one.")
             line = dict(title="Cell voltages", units=("V", ""), series=series, **common)
             return "cells", dict(line=line, cells=latest)
         if view == "Charge":
@@ -638,16 +666,15 @@ class App(tk.Tk):
         self.tabs.add(tab, text="Details")
         top = tk.Frame(tab, background=T.BG)
         top.pack(fill="x")
-        self.read_info_btn = ttk.Button(top, text="Read all", style="Accent.TButton", command=self.read_info,
+        self.read_info_btn = ttk.Button(top, text="Read pack details", style="Accent.TButton", command=self.read_info,
                                         state="disabled")
         self.read_info_btn.pack(side="left")
-        self.save_dump_btn = ttk.Button(top, text="Save JSON…", command=self.save_dump, state="disabled")
+        self.save_dump_btn = ttk.Button(top, text="Save as JSON…", command=self.save_dump, state="disabled")
         self.save_dump_btn.pack(side="left", padx=8)
-        self.security = tk.Label(top, text="", background=T.BG, font=T.font(9, "bold"), padx=10, pady=3)
+        self.security = tk.Label(top, text="", background=T.BG, font=T.font(T.CAPTION, "bold"), padx=12, pady=4)
         self.security.pack(side="right")
         tk.Label(tab, background=T.BG, foreground=T.FAINT, anchor="w", text=(
-            "Pack identity, telemetry and, for TI families, chip status read with documented "
-            "read-only queries (works on sealed packs).")).pack(fill="x", pady=(8, 8))
+            "Identity, live values and chip status. Read-only, and works on sealed packs.")).pack(fill="x", pady=(8, 8))
         self.info_tree = _make_tree(tab, hierarchical=True)
         self.info_tree.frame.pack(fill="both", expand=True)
 
@@ -655,13 +682,13 @@ class App(tk.Tk):
         tab = tk.Frame(self.tabs, background=T.BG, pady=12)
         self.tabs.add(tab, text="Console")
         tk.Label(tab, background=T.BG, foreground=T.FAINT, anchor="w", text=(
-            "Raw bridge protocol, read-only: PING  SCAN  ADDR  RW  RB  MQ. Writes are CLI-only "
-            "(sbslink … --allow-write).")).pack(fill="x")
+            "Send raw bridge commands: PING, SCAN, ADDR, RW, RB, MQ. Writing to the pack is only "
+            "possible from the command line (sbslink … --allow-write).")).pack(fill="x")
         wrap = tk.Frame(tab, background=T.CARD, highlightthickness=1, highlightbackground=T.BORDER)
         wrap.pack(fill="both", expand=True, pady=8)
         self.console = tk.Text(wrap, height=20, font=(T.MONO, 10), state="disabled", background=T.CARD,
-                               foreground=T.TEXT, insertbackground=T.TEXT, relief="flat", padx=12, pady=10,
-                               selectbackground="#1D3557", highlightthickness=0)
+                               foreground=T.TEXT, insertbackground=T.TEXT, relief="flat", padx=12, pady=12,
+                               selectbackground=T.SEL_ROW, highlightthickness=0)
         self.console.tag_configure("cmd", foreground=T.SKY)
         self.console.tag_configure("err", foreground=T.RED)
         self.console.tag_configure("note", foreground=T.FAINT)
@@ -733,9 +760,14 @@ class App(tk.Tk):
             else:
                 fg, bg = T.MUTED, T.CARD_HI
             name = FLAG_NAMES.get(flag)
-            text = f"{flag} · {name}" if name else flag
-            tk.Label(self.chips, text=text, foreground=fg, background=bg, font=T.font(9, "bold"),
-                     padx=10, pady=3).pack(side="left", padx=(0, 6))
+            if flag == "EC=OK":
+                text = "No error"
+            elif flag.startswith("EC="):
+                text = f"Error · {flag[3:]}"
+            else:
+                text = f"{flag} · {name}" if name else flag
+            tk.Label(self.chips, text=text, foreground=fg, background=bg, font=T.font(T.CAPTION, "bold"),
+                     padx=12, pady=4).pack(side="left", padx=(0, 8))
         tk.Label(self.chips, text=f"0x{raw:04X}", background=T.BG, foreground=T.FAINT,
                  font=(T.MONO, 9)).pack(side="left", padx=(4, 0))
 
@@ -817,7 +849,8 @@ class App(tk.Tk):
             return
         port = self.port_var.get().split(" - ")[0].strip()
         if not port:
-            messagebox.showwarning("SBSLink", "No serial port found. Plug in the ESP32 bridge, then pick its port.")
+            messagebox.showwarning("No port selected", "No serial port found. Plug in the ESP32 bridge, "
+                                   "then press ⟳ (F5) and pick its port.")
             return
         self._status(f"Connecting to {port}…")
         self._set_pill("connecting")
@@ -837,8 +870,9 @@ class App(tk.Tk):
             self.connect_btn.configure(state="normal")
             if error:
                 self._set_pill("error")
-                self._status(f"Could not connect on {port}: {error}")
-                messagebox.showerror("SBSLink", f"Could not connect on {port}:\n{error}")
+                msg = connect_error_text(port, error)
+                self._status(msg.splitlines()[0])
+                messagebox.showerror("Couldn't connect", msg)
                 return
             info, self.design_capacity, detection = result
             if detection is not None:
@@ -914,7 +948,7 @@ class App(tk.Tk):
             return
         if error or results is None:
             self._set_pill("error")
-            self._status(f"Read failed: {error}")
+            self._status(read_error_text(error))
             return
         elapsed = round(time.monotonic() - self.start_time, 3)
         errors = [n for n, r in results.items() if "error" in r]
@@ -965,7 +999,7 @@ class App(tk.Tk):
             self.cards["health"].set(f"{health:.0f}", f"{fcc} of {self.design_capacity} mAh design",
                                      health / 100, tone)
         else:
-            self.cards["health"].set("—", "Needs DesignCapacity and FullChargeCapacity")
+            self.cards["health"].set("—", "The pack didn't report its design capacity")
         bs = val("battery_status")
         self._set_flags(bs)
 
@@ -1025,13 +1059,13 @@ class App(tk.Tk):
     def read_info(self) -> None:
         chip = self.chip
         self.read_info_btn.configure(state="disabled")
-        self._status("Reading everything readable…")
+        self._status("Reading pack details…")
 
         def done(data, error):
             self.read_info_btn.configure(state="normal" if self.connected else "disabled")
             if error:
-                self._status(f"Read failed: {error}")
-                messagebox.showerror("SBSLink", f"Read failed:\n{error}")
+                self._status(read_error_text(error))
+                messagebox.showerror("Couldn't read the pack", read_error_text(error))
                 return
             self.last_dump = data
             self.info_tree.delete(*self.info_tree.get_children())
@@ -1047,10 +1081,10 @@ class App(tk.Tk):
                 self.security.configure(text=f"Security: {mode}", foreground=T.AMBER if sealed else T.EMERALD,
                                         background=T.AMBER_BG if sealed else T.GREEN_BG)
             else:
-                self.security.configure(text="Security: n/a for this chip family", foreground=T.MUTED,
+                self.security.configure(text="Security: not reported by this chip", foreground=T.MUTED,
                                         background=T.CARD_HI)
             self.save_dump_btn.configure(state="normal")
-            self._status("Details read")
+            self._status(f"Pack details read at {datetime.now():%H:%M:%S}")
 
         self.worker.submit(lambda w: dump(w.bridge, chip), done)
 
