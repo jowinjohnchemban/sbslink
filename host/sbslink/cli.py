@@ -1,7 +1,9 @@
 """sbslink command line.
 
-  sbslink ping | scan | status | dump | log | read | shell | service ...
+  sbslink ports | chips | ping | scan | status | dump | log | read | shell | service ...
 
+Standard SBS commands work on any gauge. --chip adds a chip family's extra
+registers, security state and service operations (see 'sbslink chips').
 Read-only unless --allow-write is given (service and shell writes only).
 """
 
@@ -16,10 +18,9 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import service
 from .bridge import Bridge, BridgeError
-from .sbs import (FORMATTERS, INFO, TELEMETRY, TI_STATUS, Reg, battery_status_flags, read_reg,
-                  security_mode, temperature_c)
+from .chips import FAMILIES, ChipFamily, get_family
+from .sbs import FORMATTERS, INFO, TELEMETRY, Reg, battery_status_flags, read_reg, temperature_c
 
 LOG_DIR = Path(os.environ.get("SBSLINK_LOG_DIR", "logs"))
 
@@ -100,23 +101,39 @@ def cmd_scan(b: Bridge, a) -> None:
     print("ACK at: " + (" ".join(f"0x{x:02X}" for x in found) or "none"))
 
 
+def telemetry_regs(chip: ChipFamily) -> list[Reg]:
+    return TELEMETRY + chip.telemetry
+
+
+def cmd_chips() -> None:
+    for f in FAMILIES.values():
+        ops = ", ".join(f.service_ops) or "none"
+        print(f"{f.key:<10} {f.title}\n{'':<10} source: {f.source}\n{'':<10} service ops: {ops}\n")
+
+
 def cmd_status(b: Bridge, a) -> None:
-    print_table(read_all(b, TELEMETRY))
+    print_table(read_all(b, telemetry_regs(a.chip)))
 
 
 def cmd_dump(b: Bridge, a) -> None:
+    chip: ChipFamily = a.chip
     data = {
         "timestamp": datetime.now().isoformat(timespec="seconds"),
         "bridge": b.info,
+        "chip_family": chip.key,
         "info": read_all(b, INFO),
-        "telemetry": read_all(b, TELEMETRY),
-        "ti_status": read_all(b, TI_STATUS),
-        "security_mode": security_mode(b),
+        "telemetry": read_all(b, telemetry_regs(chip)),
     }
-    for section in ("info", "telemetry", "ti_status"):
-        print(f"[{section}]")
-        print_table(data[section])
-    print(f"[security]\n  mode                   {data['security_mode']}")
+    if chip.status:
+        data["chip_status"] = read_all(b, chip.status)
+    if chip.security_mode:
+        data["security_mode"] = chip.security_mode(b)
+    for section in ("info", "telemetry", "chip_status"):
+        if section in data:
+            print(f"[{section}]")
+            print_table(data[section])
+    if "security_mode" in data:
+        print(f"[security]\n  mode                   {data['security_mode']}")
     path = Path(a.out) if a.out else LOG_DIR / f"dump-{stamp()}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2))
@@ -126,7 +143,8 @@ def cmd_dump(b: Bridge, a) -> None:
 def cmd_log(b: Bridge, a) -> None:
     path = Path(a.out) if a.out else LOG_DIR / f"telemetry-{stamp()}.csv"
     path.parent.mkdir(parents=True, exist_ok=True)
-    cols = ["time", "elapsed_s"] + [r.name for r in TELEMETRY] + ["temperature_c", "battery_flags", "errors"]
+    regs = telemetry_regs(a.chip)
+    cols = ["time", "elapsed_s"] + [r.name for r in regs] + ["temperature_c", "battery_flags", "errors"]
     start = time.monotonic()
     n = 0
     with path.open("w", newline="") as f:
@@ -139,7 +157,7 @@ def cmd_log(b: Bridge, a) -> None:
                 row = {"time": datetime.now().isoformat(timespec="milliseconds"),
                        "elapsed_s": round(t0 - start, 3)}
                 errors = []
-                for reg in TELEMETRY:
+                for reg in regs:
                     try:
                         value, raw = read_reg(b, reg)
                         row[reg.name] = value
@@ -201,40 +219,22 @@ def confirm(action: str) -> bool:
 
 
 def cmd_service(b: Bridge, a) -> None:
+    chip: ChipFamily = a.chip
+    if not chip.service_ops:
+        sys.exit(f"chip family {chip.key!r} has no service operations; pick one with --chip (see 'sbslink chips')")
+    op = chip.service_ops.get(a.op)
+    if not op:
+        sys.exit(f"{chip.key} service operations: {', '.join(chip.service_ops)}")
     if not a.allow_write:
         sys.exit("service operations need --allow-write")
-    descriptions = {
-        "unseal": "unseal the gauge with the key in --key-file (one attempt)",
-        "seal": "seal the gauge (ManufacturerAccess 0x0030)",
-        "df-read": f"select and read DataFlash row {a.row} (selection is a MAC write)",
-        "reset-cycles": "zero the DataFlash cycle count (row 21, bytes 23-24)",
-        "lt-reset": "clear lifetime data (ManufacturerAccess 0x0028)",
-    }
-    if not confirm(descriptions[a.op]):
+    if not confirm(op.description):
         sys.exit("aborted")
+    a.log_dir = str(LOG_DIR)
     b.arm()
     try:
-        if a.op == "unseal":
-            if not a.key_file:
-                sys.exit("--key-file required (16-byte key as 32 hex chars)")
-            key = bytes.fromhex(Path(a.key_file).read_text().strip())
-            print("unsealed" if service.unseal(b, key) else "still sealed - key rejected")
-        elif a.op == "seal":
-            print("sealed" if service.seal(b) else "seal not confirmed")
-        else:
-            if not service.is_unsealed(b):
-                sys.exit("gauge is sealed - unseal first")
-            if a.op == "df-read":
-                print(service.read_df_row(b, a.row).hex(" ").upper())
-            elif a.op == "reset-cycles":
-                backup, after = service.reset_cycle_count(b)
-                bpath = LOG_DIR / f"df-row21-backup-{stamp()}.hex"
-                bpath.parent.mkdir(parents=True, exist_ok=True)
-                bpath.write_text(backup.hex())
-                print(f"backup saved to {bpath}; CycleCount() now {after}")
-            elif a.op == "lt-reset":
-                service.lifetime_data_reset(b)
-                print("LifetimeDataReset sent")
+        if op.needs_unsealed and not (chip.is_unsealed and chip.is_unsealed(b)):
+            sys.exit("gauge is sealed - unseal first")
+        print(op.run(b, a))
     finally:
         b.disarm()
 
@@ -248,9 +248,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--baud", type=int, default=115200)
     p.add_argument("--addr", default="0B", help="gauge 7-bit address, hex (default 0B)")
     p.add_argument("--trace", help="append every bridge line to this file")
+    p.add_argument("--chip", default=os.environ.get("SBSLINK_CHIP", "sbs"),
+                   help="chip family (default: $SBSLINK_CHIP or 'sbs'); list with 'sbslink chips'")
     sub = p.add_subparsers(dest="command", required=True)
 
     sub.add_parser("ports", help="list serial ports (no bridge needed)")
+    sub.add_parser("chips", help="list supported chip families (no bridge needed)")
     sub.add_parser("ping", help="check the bridge").set_defaults(fn=cmd_ping)
     sub.add_parser("scan", help="list ACKing bus addresses").set_defaults(fn=cmd_scan)
     sub.add_parser("status", help="read telemetry once").set_defaults(fn=cmd_status)
@@ -275,7 +278,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_shell)
 
     s = sub.add_parser("service", help="state-changing operations (gated)")
-    s.add_argument("op", choices=["unseal", "seal", "df-read", "reset-cycles", "lt-reset"])
+    s.add_argument("op", help="operation; depends on --chip (see 'sbslink chips')")
     s.add_argument("--allow-write", action="store_true")
     s.add_argument("--key-file", help="file with 32 hex chars (unseal)")
     s.add_argument("--row", type=int, default=21, help="DataFlash row for df-read")
@@ -288,6 +291,10 @@ def main(argv: list[str] | None = None) -> None:
     if a.command == "ports":
         cmd_ports()
         return
+    if a.command == "chips":
+        cmd_chips()
+        return
+    a.chip = get_family(a.chip)
     port = a.port or detect_port()
     trace = None
     if a.trace:

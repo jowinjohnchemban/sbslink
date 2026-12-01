@@ -8,5 +8,6 @@ pip install -e .
 sbslink ports          # find the bridge
 sbslink status         # one telemetry read
 sbslink dump           # everything readable -> logs/dump-*.json
+sbslink chips          # supported chip families (--chip)
 sbslink log            # telemetry -> logs/telemetry-*.csv
 ```

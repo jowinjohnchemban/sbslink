@@ -6,6 +6,7 @@ Run from host/:  python -m unittest discover -s tests
 import unittest
 
 from sbslink import sbs
+from sbslink.chips import FAMILIES, get_family, ti_bq30z
 from sbslink.bridge import Bridge, BridgeError
 
 
@@ -48,7 +49,7 @@ class DecoderTests(unittest.TestCase):
         self.assertIsNone(sbs.temperature_c(0))
 
     def test_battery_status_0x08c0(self):
-        # Observed on the Dell GK5KY pack: TDA + INIT + DSG, FC not set
+        # Observed on a Dell GK5KY pack (case study): TDA + INIT + DSG, FC not set
         self.assertEqual(sbs.battery_status_flags(0x08C0), ["TDA", "INIT", "DSG", "EC=OK"])
 
     def test_battery_status_error_code(self):
@@ -88,11 +89,34 @@ class BridgeTests(unittest.TestCase):
 
     def test_security_mode_inferred_when_sealed(self):
         b = make_bridge({"RB 54": "ERR NACK not acknowledged"})
-        self.assertTrue(sbs.security_mode(b).startswith("SEALED"))
+        self.assertTrue(ti_bq30z.security_mode(b).startswith("SEALED"))
 
     def test_security_mode_unsealed(self):
         b = make_bridge({"RB 54": "OK 04 00010000"})  # SEC bits 9:8 = 01
-        self.assertEqual(sbs.security_mode(b), "UNSEALED")
+        self.assertEqual(ti_bq30z.security_mode(b), "UNSEALED")
+
+
+class ChipFamilyTests(unittest.TestCase):
+    def test_registry(self):
+        self.assertIn("sbs", FAMILIES)
+        self.assertIn("ti-bq30z", FAMILIES)
+        with self.assertRaises(SystemExit):
+            get_family("nope")
+
+    def test_generic_family_has_no_extras(self):
+        sbs_family = get_family("sbs")
+        self.assertEqual((sbs_family.telemetry, sbs_family.status, sbs_family.service_ops), ([], [], {}))
+        self.assertIsNone(sbs_family.security_mode)
+
+    def test_standard_telemetry_is_sbs_range_only(self):
+        # 0x3C-0x3F (cell voltages) are manufacturer-specific, not standard SBS
+        self.assertTrue(all(r.cmd < 0x3C for r in sbs.TELEMETRY))
+
+    def test_ti_family_ops(self):
+        ops = get_family("ti-bq30z").service_ops
+        self.assertEqual(set(ops), {"unseal", "seal", "df-read", "reset-cycles", "lt-reset"})
+        self.assertFalse(ops["unseal"].needs_unsealed)
+        self.assertTrue(ops["reset-cycles"].needs_unsealed)
 
 
 if __name__ == "__main__":

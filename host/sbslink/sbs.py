@@ -1,7 +1,7 @@
-"""Smart Battery (SBS) and TI gauge command map and decoders.
+"""Standard Smart Battery commands (Smart Battery Data Specification v1.1).
 
-TI publishes no BQ30472 manual; values follow the bq30z50-R1/bq30z55-R1
-Technical Reference (SLUU852A). See docs/protocol.md.
+These work on any SBS-compliant gauge. Vendor-specific commands live in
+sbslink.chips. See docs/gauges/sbs.md.
 """
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable
 
-from .bridge import Bridge, BridgeError
+from .bridge import Bridge
 
 TEMP_RAW_MIN = 2231  # -50 C in 0.1 K
 TEMP_RAW_MAX = 3731  # +100 C
@@ -24,46 +24,35 @@ class Reg:
     note: str = ""
 
 
-# Readable while SEALED
 TELEMETRY = [
     Reg("temperature", 0x08, "u16", "0.1K"),
     Reg("voltage", 0x09, "u16", "mV"),
     Reg("current", 0x0A, "s16", "mA", "+ = charging"),
     Reg("average_current", 0x0B, "s16", "mA"),
+    Reg("max_error", 0x0C, "u16", "%"),
     Reg("relative_soc", 0x0D, "u16", "%"),
+    Reg("absolute_soc", 0x0E, "u16", "%"),
     Reg("remaining_capacity", 0x0F, "u16", "mAh"),
     Reg("full_charge_capacity", 0x10, "u16", "mAh"),
+    Reg("run_time_to_empty", 0x11, "u16", "min"),
+    Reg("average_time_to_empty", 0x12, "u16", "min"),
+    Reg("average_time_to_full", 0x13, "u16", "min"),
     Reg("charging_current", 0x14, "u16", "mA"),
     Reg("charging_voltage", 0x15, "u16", "mV"),
     Reg("battery_status", 0x16, "u16", "flags"),
     Reg("cycle_count", 0x17, "u16", "cycles"),
-    Reg("cell1_voltage", 0x3F, "s16", "mV"),
-    Reg("cell2_voltage", 0x3E, "s16", "mV"),
-    Reg("cell3_voltage", 0x3D, "s16", "mV"),
-    Reg("cell4_voltage", 0x3C, "s16", "mV"),
 ]
 
 INFO = [
     Reg("manufacturer_name", 0x20, "str"),
     Reg("device_name", 0x21, "str"),
     Reg("device_chemistry", 0x22, "str"),
+    Reg("battery_mode", 0x03, "u16", "flags"),
     Reg("design_capacity", 0x18, "u16", "mAh"),
     Reg("design_voltage", 0x19, "u16", "mV"),
     Reg("specification_info", 0x1A, "u16"),
     Reg("manufacture_date", 0x1B, "u16"),
     Reg("serial_number", 0x1C, "u16"),
-]
-
-# N/A (NACK) while SEALED
-TI_STATUS = [
-    Reg("safety_alert", 0x50, "hex"),
-    Reg("safety_status", 0x51, "hex"),
-    Reg("pf_alert", 0x52, "hex"),
-    Reg("pf_status", 0x53, "hex"),
-    Reg("operation_status", 0x54, "hex"),
-    Reg("charging_status", 0x55, "hex"),
-    Reg("gauging_status", 0x56, "hex"),
-    Reg("manufacturing_status", 0x57, "hex"),
 ]
 
 
@@ -113,26 +102,29 @@ def battery_status_flags(raw: int) -> list[str]:
 
 
 def manufacture_date(raw: int) -> str:
-    """Day + Month*32 + (Year-1980)*512 (SBS spec; SLUU852A prints *256, a typo)."""
+    """Day + Month*32 + (Year-1980)*512 (SBS spec; TI SLUU852A prints *256, a typo)."""
     return f"{1980 + (raw >> 9):04d}-{(raw >> 5) & 0x0F:02d}-{raw & 0x1F:02d}"
 
 
-SEC_MODES = {0b11: "SEALED", 0b01: "UNSEALED", 0b10: "FULL ACCESS", 0b00: "RESERVED"}
+BATTERY_MODE_BITS = [
+    (15, "CAPM", "capacity in 10 mWh"),
+    (14, "CHGM", "charger broadcasts off"),
+    (13, "AM", "alarm broadcasts off"),
+    (9, "PB", "primary battery"),
+    (8, "CC", "conditioning cycle enabled"),
+    (7, "CF", "condition flag: relearn requested"),
+    (1, "PBS", "primary/secondary supported"),
+    (0, "ICC", "internal charge controller"),
+]
 
 
-def security_mode(bridge: Bridge) -> str:
-    """OperationStatus SEC1,SEC0 (bits 9:8). NACK while sealed -> SEALED (inferred)."""
-    try:
-        raw = bridge.read_block(0x54)
-    except BridgeError:
-        return "SEALED (inferred: OperationStatus not readable)"
-    if len(raw) < 2:
-        return "UNKNOWN"
-    return SEC_MODES[(int.from_bytes(raw[:2], "little") >> 8) & 0b11]
+def battery_mode_flags(raw: int) -> list[str]:
+    return [name for bit, name, _ in BATTERY_MODE_BITS if raw & (1 << bit)]
 
 
 FORMATTERS: dict[str, Callable[[int], str]] = {
     "battery_status": lambda r: f"0x{r:04X} [{' '.join(battery_status_flags(r))}]",
+    "battery_mode": lambda r: f"0x{r:04X} [{' '.join(battery_mode_flags(r))}]",
     "manufacture_date": manufacture_date,
     "serial_number": lambda r: f"{r} (0x{r:04X})",
     "specification_info": lambda r: f"0x{r:04X}",
