@@ -130,13 +130,20 @@ class MetricCard(tk.Frame):
             self.bar.bind("<Configure>", lambda e: self._draw_bar())
         self.spark = None
         self._spark_photo = None
+        self._spark_data: tuple[list[float], str | None] = ([], None)
         if spark:  # ECharts-style mini area line of recent samples
             self.spark = tk.Label(body, background=T.CARD, bd=0, height=1)
             self.spark.pack(fill="x", pady=(8, 0))
+            self.spark.bind("<Configure>", lambda e: self._draw_spark())
 
     def set_spark(self, values: list[float], color: str | None = None) -> None:
+        self._spark_data = (values, color)
+        self._draw_spark()
+
+    def _draw_spark(self) -> None:
         if not self.spark:
             return
+        values, color = self._spark_data
         w = self.spark.winfo_width()
         if w < 20:
             return
@@ -360,6 +367,8 @@ class App(tk.Tk):
         self.csv_file = None
         self.csv_writer = None
         self.last_dump: dict | None = None
+        self._needs_detect = False
+        self._dc_pending = False
 
         self.closing = False
         self._poll_id = None
@@ -598,6 +607,8 @@ class App(tk.Tk):
         self.poll_btn.pack(side="right", padx=(0, 8))
         tk.Label(ctl, text="s", background=T.BG, foreground=T.MUTED).pack(side="right", padx=(4, 16))
         self.interval_var = tk.DoubleVar(value=1.0)
+        # a new interval applies now, not after the old (possibly 60 s) wait
+        self.interval_var.trace_add("write", lambda *_: self.polling and self.connected and self._restart_poll())
         ttk.Spinbox(ctl, from_=0.5, to=60, increment=0.5, textvariable=self.interval_var,
                     width=5).pack(side="right")
         tk.Label(ctl, text="Every", background=T.BG, foreground=T.MUTED).pack(side="right", padx=(0, 8))
@@ -651,12 +662,13 @@ class App(tk.Tk):
         if view == "Cells":
             colors = T.SERIES
             series, latest = [], []
-            for n in range(1, 5):
+            has_cells = any(r.name.startswith("cell") for r in telemetry_regs(self.chip))
+            for n in range(1, 5) if has_cells else ():
                 pts = self._series(f"cell{n}_voltage", 1e-3)
                 if pts and pts[-1][1] > 0:
                     series.append(S(f"Cell {n}", pts, colors[n - 1], unit="V", digits=3))
                     latest.append(round(pts[-1][1] * 1000))
-            if self.connected and not self.chip.telemetry:
+            if self.connected and not has_cells:
                 common["empty"] = ("This chip family doesn't report per-cell voltages. "
                                    "Set Chip to auto to detect a supported one.")
             line = dict(title="Cell voltages", units=("V", ""), series=series, **common)
@@ -746,6 +758,21 @@ class App(tk.Tk):
     @staticmethod
     def _idle_info() -> str:
         return f"v{__version__} · build {commit()} · read-only"
+
+    def _catch_up_after_wake(self) -> None:
+        """The gauge answers now: fetch what connect couldn't (design capacity, chip family)."""
+        if self.design_capacity is None and not self._dc_pending:
+            self._dc_pending = True
+
+            def got(value, error):
+                self._dc_pending = False
+                if not error:
+                    self.design_capacity = value
+
+            self.worker.submit(lambda w: w.bridge.read_word(0x18), got)
+        if self._needs_detect and self.auto_chip:
+            self._needs_detect = False
+            self._detect_chip()
 
     def _status(self, text: str) -> None:
         self.status_var.set(text)
@@ -880,6 +907,7 @@ class App(tk.Tk):
             self._console_print(f"  - {line}", "note")
 
     def _set_chip(self, chip) -> None:
+        had_details = self.last_dump is not None
         self.chip = chip
         self.table.delete(*self.table.get_children())
         # results from the previous family are no longer valid
@@ -889,6 +917,13 @@ class App(tk.Tk):
         self.last_dump = None
         self._refresh_info()
         self._refresh_chart()
+        if self.connected:
+            self._sample_now()          # dashboard reflects the new family at once, even when paused
+            if had_details:
+                self.read_info()        # re-read Details for the new family
+            if self.csv_file:           # CSV columns depend on the family: continue in a new file
+                self._stop_recording()
+                self._start_recording()
 
     def _refresh_info(self) -> None:
         """Status-bar right side: port · chip · bridge · fw (chip shows 'auto → family' when detected)."""
@@ -938,6 +973,9 @@ class App(tk.Tk):
             if fw:
                 bridge.append(f"fw {fw}")
             self._conn_parts = (port, bridge)
+            # gauge silent at connect (asleep / wiring)? catch up once it starts answering
+            self._needs_detect = bool(detection is not None and not detection.family
+                                      and not detection.strings)
             if detection is not None:
                 self._apply_detection(detection)
             self._refresh_info()
@@ -950,7 +988,7 @@ class App(tk.Tk):
             self._show_dashboard(True)
             self.polling = True
             self.poll_btn.configure(text=PAUSE_TEXT)
-            self._poll()
+            self._restart_poll()
 
         self.worker.submit(job, done)
 
@@ -980,7 +1018,21 @@ class App(tk.Tk):
         self.poll_btn.configure(text=PAUSE_TEXT if self.polling else RESUME_TEXT)
         self._set_pill("live" if self.polling else "paused")
         if self.polling:
-            self._poll()
+            self._restart_poll()
+
+    def _restart_poll(self) -> None:
+        """(Re)start the poll loop now; cancels a pending tick so only one loop ever runs."""
+        if self._poll_id:
+            self.after_cancel(self._poll_id)
+            self._poll_id = None
+        self._poll()
+
+    def _sample_now(self) -> None:
+        """One read right away (also while paused), e.g. after the chip family changes."""
+        if self.connected:
+            regs = telemetry_regs(self.chip)
+            self.worker.submit(lambda w: read_all(w.bridge, regs),
+                               lambda r, e: self.connected and self._render_sample(r, e))
 
     def _poll(self) -> None:
         self._poll_id = None
@@ -998,6 +1050,9 @@ class App(tk.Tk):
     def _on_sample(self, results: dict | None, error) -> None:
         if not self.connected or not self.polling:
             return   # a read that was in flight when the user paused or disconnected: drop it
+        self._render_sample(results, error)
+
+    def _render_sample(self, results: dict | None, error) -> None:
         if error or results is None:
             self._set_pill("error")
             self._status(read_error_text(error))
@@ -1011,6 +1066,7 @@ class App(tk.Tk):
         else:
             self.banner.pack_forget()
             self._set_pill("live" if self.polling else "paused")
+            self._catch_up_after_wake()
 
         self.table.delete(*self.table.get_children())
         self._fill_tree(self.table, results)
@@ -1083,21 +1139,29 @@ class App(tk.Tk):
 
     # -- recording ----------------------------------------------------------
     def toggle_recording(self) -> None:
+        """Record button: start (resuming live updates if paused) or stop."""
         if self.csv_file:
             self._stop_recording()
             return
         if not self.connected:
             return
+        self._start_recording()
+        if not self.polling:
+            self.toggle_polling()
+
+    def _start_recording(self) -> None:
+        """Open a new CSV for the current chip family's columns (never changes polling)."""
         LOG_DIR.mkdir(parents=True, exist_ok=True)
-        path = LOG_DIR / f"telemetry-{datetime.now():%Y%m%d-%H%M%S}.csv"
+        stem = f"telemetry-{datetime.now():%Y%m%d-%H%M%S}"
+        path, n = LOG_DIR / f"{stem}.csv", 2
+        while path.exists():   # same second (e.g. chip change): never overwrite
+            path, n = LOG_DIR / f"{stem}-{n}.csv", n + 1
         self.csv_file = path.open("w", newline="")
         self.csv_writer = csv.DictWriter(self.csv_file, fieldnames=csv_columns(telemetry_regs(self.chip)),
                                          extrasaction="ignore")
         self.csv_writer.writeheader()
         self.record_btn.configure(text="■  Stop recording")
         self._status(f"Recording to {path}")
-        if not self.polling:
-            self.toggle_polling()
 
     def _stop_recording(self) -> None:
         if self.csv_file:
