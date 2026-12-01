@@ -1,19 +1,27 @@
 # SBSLink
 
-Open tooling for inspecting **Smart Battery System (SBS)** gauges, such as TI
-bq30z/bq40z-family BMS chips in laptop packs, from Windows or Linux, using a
-cheap ESP32 as the USB↔SMBus adapter.
+Open, generic tooling for **Smart Battery System (SBS)** battery packs:
+laptop, power-tool, e-bike and other smart BMS gauges. Read, diagnose, log
+and service them from Windows or Linux, using a cheap ESP32 as the USB↔SMBus
+adapter instead of a vendor dongle.
 
 ```
 PC: sbslink (Python)  ⇄  USB serial  ⇄  ESP32: sbslink-bridge  ⇄  SMBus  ⇄  battery gauge
 ```
 
-The ESP32 firmware only moves raw SMBus transactions. Decoding, logging and
-analysis run on the PC, so you iterate in Python without re-flashing.
+- **Works with any SBS gauge.** The standard Smart Battery commands (voltage,
+  current, capacity, cycle count, status flags…) are built in.
+- **Chip families add the vendor extras**: cell voltages, safety and
+  permanent-failure status, seal state and gated service operations.
+  Currently TI bq30z/bq40z ([docs/gauges/](docs/gauges/README.md)); more
+  families can be added as plug-ins.
+- **The bridge firmware is dumb on purpose.** It only moves raw SMBus
+  transactions; decoding, logging and analysis run on the PC, so you iterate
+  in Python without re-flashing.
 
-> **Status:** early. Reads are tested on a Dell GK5KY pack (BQ30472). Write
-> operations are implemented from TI's bq30z50/55 manual but are **untested on
-> hardware**.
+> **Status:** early. Standard reads are tested on real hardware (see
+> [tested packs](docs/gauges/README.md#tested-packs)). Service operations are
+> implemented from vendor manuals but are **untested on hardware**.
 
 ## Safety and intended use
 
@@ -35,7 +43,7 @@ firmware/sbslink-bridge/   ESP32 firmware (ESP-IDF 6.1): USB-serial ↔ SMBus br
 host/                      sbslink: Python CLI + library (Windows/Linux)
 docs/wiring.md             Wiring diagram, step-by-step guide, safety, troubleshooting
 docs/bridge-protocol.md    PC ↔ ESP32 serial protocol
-docs/gauge-protocol.md     SBS/TI gauge commands, security, DataFlash
+docs/gauges/               Supported chip families, SBS standard, tested packs, adding a family
 docs/case-studies/         Notes from specific packs (Dell GK5KY)
 docs/reference/            Links to vendor manuals (PDFs kept local)
 ```
@@ -96,17 +104,43 @@ with `--port COM3`, `--port /dev/ttyUSB0` or `$SBSLINK_PORT`.
 | Command | What it does |
 |---|---|
 | `sbslink ports` | List serial ports |
+| `sbslink chips` | List supported chip families and their service operations |
 | `sbslink ping` / `scan` | Check the bridge, list bus addresses |
 | `sbslink status` | Read telemetry once |
 | `sbslink dump` | Read everything readable → `logs/dump-*.json` |
 | `sbslink log --interval 2` | Telemetry → `logs/telemetry-*.csv` |
 | `sbslink read 17` / `read 20 --block` | Read any word / block command |
 | `sbslink shell` | Interactive raw protocol |
-| `sbslink service <op> --allow-write` | Gated writes: `unseal`, `seal`, `df-read`, `reset-cycles`, `lt-reset` |
+| `sbslink service <op> --allow-write` | Gated chip-family operations (e.g. `unseal`, `seal`, `reset-cycles`) |
 
-Add `--trace logs/trace.txt` to record every bus transaction.
+Global options:
+
+| Option | Meaning |
+|---|---|
+| `--chip <family>` | Add a chip family's registers and operations (`$SBSLINK_CHIP`; default `sbs`) |
+| `--port <port>` | Serial port (`$SBSLINK_PORT`; default auto-detect) |
+| `--addr <hex>` | Gauge address (default `0B`) |
+| `--trace <file>` | Record every bus transaction |
+
+Example for a TI bq30z/bq40z pack:
+
+```
+sbslink --chip ti-bq30z dump
+```
 
 On Linux, add yourself to the `dialout` (or `uucp`) group for serial access.
+
+## Roadmap
+
+- More chip families (TI bq20z/bq28z, bq40z DataFlash layouts, other vendors)
+- Full DataFlash backup and restore with verification
+- Decoded SafetyStatus / PFStatus with explanations of each flag
+- Health report: capacity fade, cell imbalance, temperature history
+- Plotting for `log` CSVs; optional GUI
+- Calibration helpers
+
+Contributions are welcome. New chip families must cite the datasheet or TRM
+for every command code they use ([how to add one](docs/gauges/README.md#adding-a-chip-family)).
 
 ## License
 
