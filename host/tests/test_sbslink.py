@@ -156,6 +156,38 @@ class BridgeTests(unittest.TestCase):
         finally:
             ti_common.KEY_RETRY_DELAY_S = saved
 
+    def test_demo_bridge_end_to_end(self):
+        from sbslink.demo import DemoBridge, is_demo, open_bridge
+        from sbslink.readout import dump, read_all, telemetry_regs
+
+        self.assertTrue(is_demo("demo - simulated pack (developer)"))
+        self.assertFalse(is_demo("COM3 - Silicon Labs"))
+        b = open_bridge("demo")
+        self.assertIsInstance(b, DemoBridge)
+        d = detect(b, query=True)
+        self.assertEqual(d.family, "ti-bq30z")
+        fam = get_family("ti-bq30z")
+        results = read_all(b, telemetry_regs(fam))
+        self.assertEqual(results["cycle_count"]["value"], 742)
+        self.assertNotIn("error", results["voltage"])
+        data = dump(b, fam)
+        self.assertTrue(data["security_mode"].startswith("SEALED"))
+
+    def test_demo_bridge_mirrors_firmware_gates(self):
+        from sbslink.demo import DemoBridge
+
+        b = DemoBridge(seed=1)
+        with self.assertRaises(BridgeError) as cm:
+            b.mac_query(0x0020)          # seal / FET codes are not read queries
+        self.assertEqual(cm.exception.code, "NOTALLOWED")
+        with self.assertRaises(BridgeError) as cm:
+            b.write_word(0x17, 0)
+        self.assertEqual(cm.exception.code, "WRITES_DISABLED")
+        b.set_address(0x0C)
+        with self.assertRaises(BridgeError) as cm:
+            b.read_word(0x09)
+        self.assertEqual(cm.exception.code, "NACK")
+
     def test_wait_finds_gauge(self):
         import argparse
         from sbslink.cli import cmd_wait

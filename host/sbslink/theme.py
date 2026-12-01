@@ -1,0 +1,151 @@
+"""SBSLink GUI theme: brand palette on Tk's built-in 'clam' engine (no extra dependencies).
+
+Colour meaning follows the logo: emerald = battery, sky = communication,
+amber = BMS chip / warnings, deep navy = surfaces.
+"""
+
+from __future__ import annotations
+
+import sys
+import tkinter as tk
+from tkinter import font as tkfont
+from tkinter import ttk
+
+# Surfaces
+BG = "#0A1224"        # window
+HEADER = "#070D1C"    # header / status bar
+CARD = "#111C33"      # cards, tables
+CARD_HI = "#18253F"   # hover, inputs, secondary buttons
+BORDER = "#22324F"
+
+# Text (all >= 4.5:1 on CARD)
+TEXT = "#E8EEF7"
+MUTED = "#A3B1C6"
+FAINT = "#7586A0"
+
+# Brand accents
+EMERALD = "#34D399"
+SKY = "#38BDF8"
+SKY_HI = "#7DD3FC"
+AMBER = "#FBBF24"
+RED = "#F87171"
+RED_BG = "#3A1520"
+GREEN_BG = "#0F2E26"
+AMBER_BG = "#33270B"
+
+ON_ACCENT = "#06121F"  # text on sky/emerald buttons
+
+if sys.platform == "win32":
+    FAMILY, MONO = "Segoe UI", "Consolas"
+elif sys.platform == "darwin":
+    FAMILY, MONO = "Helvetica Neue", "Menlo"
+else:
+    FAMILY, MONO = "DejaVu Sans", "DejaVu Sans Mono"
+
+
+def font(size: int = 10, weight: str = "normal") -> tuple:
+    return (FAMILY, size, weight)
+
+
+def apply(root: tk.Tk) -> ttk.Style:
+    """Configure ttk styles and Tk option defaults for the whole app."""
+    root.configure(background=BG)
+    for name in ("TkDefaultFont", "TkTextFont", "TkMenuFont", "TkHeadingFont"):
+        try:
+            tkfont.nametofont(name).configure(family=FAMILY, size=10)
+        except tk.TclError:
+            pass
+
+    # Classic Tk widgets and popdowns (combobox list, menus)
+    root.option_add("*TCombobox*Listbox.background", CARD_HI)
+    root.option_add("*TCombobox*Listbox.foreground", TEXT)
+    root.option_add("*TCombobox*Listbox.selectBackground", SKY)
+    root.option_add("*TCombobox*Listbox.selectForeground", ON_ACCENT)
+    root.option_add("*TCombobox*Listbox.font", font(10))
+    root.option_add("*Menu.background", CARD)
+    root.option_add("*Menu.foreground", TEXT)
+    root.option_add("*Menu.activeBackground", CARD_HI)
+    root.option_add("*Menu.activeForeground", TEXT)
+    root.option_add("*Menu.relief", "flat")
+
+    s = ttk.Style(root)
+    s.theme_use("clam")
+    s.configure(".", background=BG, foreground=TEXT, fieldbackground=CARD_HI, bordercolor=BORDER,
+                lightcolor=BORDER, darkcolor=BORDER, troughcolor=CARD, focuscolor=SKY,
+                selectbackground=SKY, selectforeground=ON_ACCENT, insertcolor=TEXT, font=font(10))
+
+    s.configure("TFrame", background=BG)
+    s.configure("Card.TFrame", background=CARD)
+    s.configure("Header.TFrame", background=HEADER)
+    s.configure("TLabel", background=BG, foreground=TEXT)
+    s.configure("Muted.TLabel", foreground=MUTED)
+    s.configure("Faint.TLabel", foreground=FAINT)
+    s.configure("Header.TLabel", background=HEADER, foreground=MUTED)
+    s.configure("Card.TLabel", background=CARD, foreground=TEXT)
+    s.configure("CardMuted.TLabel", background=CARD, foreground=MUTED)
+    s.configure("Title.TLabel", font=font(15, "bold"))
+    s.configure("Section.TLabel", foreground=MUTED, font=font(9, "bold"))
+
+    # Buttons: secondary (default), primary (sky), danger-ish ghost
+    s.configure("TButton", background=CARD_HI, foreground=TEXT, bordercolor=BORDER, lightcolor=CARD_HI,
+                darkcolor=CARD_HI, padding=(14, 7), focusthickness=0, relief="flat")
+    s.map("TButton",
+          background=[("disabled", CARD), ("pressed", BORDER), ("active", BORDER)],
+          foreground=[("disabled", FAINT)],
+          bordercolor=[("focus", SKY)])
+    s.configure("Accent.TButton", background=SKY, foreground=ON_ACCENT, bordercolor=SKY, lightcolor=SKY,
+                darkcolor=SKY, font=font(10, "bold"))
+    s.map("Accent.TButton",
+          background=[("disabled", CARD_HI), ("pressed", SKY_HI), ("active", SKY_HI)],
+          foreground=[("disabled", FAINT)],
+          lightcolor=[("active", SKY_HI)], darkcolor=[("active", SKY_HI)])
+    s.configure("Icon.TButton", padding=(8, 7))
+
+    # Inputs
+    for widget in ("TCombobox", "TSpinbox", "TEntry"):
+        s.configure(widget, fieldbackground=CARD_HI, background=CARD_HI, foreground=TEXT, arrowcolor=MUTED,
+                    bordercolor=BORDER, lightcolor=CARD_HI, darkcolor=CARD_HI, padding=(8, 5),
+                    insertcolor=TEXT)
+        s.map(widget,
+              fieldbackground=[("readonly", CARD_HI), ("disabled", CARD)],
+              foreground=[("disabled", FAINT), ("readonly", TEXT)],
+              bordercolor=[("focus", SKY), ("hover", "#2E4266")],
+              arrowcolor=[("hover", TEXT)],
+              selectbackground=[("readonly", CARD_HI)], selectforeground=[("readonly", TEXT)])
+    s.configure("TCheckbutton", background=BG, foreground=TEXT, indicatorbackground=CARD_HI,
+                indicatorforeground=SKY)
+    s.map("TCheckbutton", background=[("active", BG)], indicatorbackground=[("selected", CARD_HI)])
+
+    # Tabs: borderless segmented pills; the selected one is tinted sky
+    s.configure("TNotebook", background=BG, borderwidth=0, tabmargins=(0, 0, 0, 0),
+                bordercolor=BG, lightcolor=BG, darkcolor=BG)
+    s.configure("TNotebook.Tab", background=BG, foreground=MUTED, padding=(18, 8), borderwidth=0,
+                font=font(10, "bold"), lightcolor=BG, darkcolor=BG, bordercolor=BG)
+    s.map("TNotebook.Tab",
+          background=[("selected", "#0C2A3D"), ("active", CARD_HI)],
+          foreground=[("selected", SKY), ("active", TEXT)],
+          lightcolor=[("selected", "#0C2A3D"), ("active", CARD_HI)],
+          darkcolor=[("selected", "#0C2A3D"), ("active", CARD_HI)],
+          bordercolor=[("selected", "#0C2A3D"), ("active", CARD_HI)],
+          expand=[("selected", (0, 0, 0, 0))])
+    s.layout("TNotebook", [("Notebook.client", {"sticky": "nswe"})])
+    # drop the dashed focus ring on tabs
+    s.layout("TNotebook.Tab", [("Notebook.tab", {"sticky": "nswe", "children": [
+        ("Notebook.padding", {"side": "top", "sticky": "nswe", "children": [
+            ("Notebook.label", {"side": "top", "sticky": ""})]})]})])
+
+    # Tables
+    s.configure("Treeview", background=CARD, fieldbackground=CARD, foreground=TEXT, rowheight=28,
+                bordercolor=CARD, lightcolor=CARD, darkcolor=CARD, borderwidth=0, font=font(10))
+    s.map("Treeview", background=[("selected", "#1D3557")], foreground=[("selected", TEXT)])
+    s.configure("Treeview.Heading", background=CARD_HI, foreground=MUTED, relief="flat", padding=(8, 6),
+                font=font(9, "bold"), bordercolor=CARD_HI, lightcolor=CARD_HI, darkcolor=CARD_HI)
+    s.map("Treeview.Heading", background=[("active", BORDER)])
+    s.layout("Treeview", [("Treeview.treearea", {"sticky": "nswe"})])  # borderless
+
+    # Scrollbars: thin and quiet
+    for orient in ("Vertical", "Horizontal"):
+        s.configure(f"{orient}.TScrollbar", background=CARD_HI, troughcolor=CARD, bordercolor=CARD,
+                    lightcolor=CARD_HI, darkcolor=CARD_HI, arrowcolor=MUTED, gripcount=0, arrowsize=12)
+        s.map(f"{orient}.TScrollbar", background=[("active", BORDER)])
+    return s

@@ -21,6 +21,7 @@ from pathlib import Path
 from . import __version__
 from .bridge import Bridge, BridgeError
 from .chips import FAMILIES, ChipFamily, get_family
+from .demo import open_bridge
 from .detect import Detection, detect
 from .readout import KNOWN_USB_VIDS, csv_columns, dump, list_ports, read_all, sample, telemetry_regs
 
@@ -265,7 +266,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("ports", help="list serial ports (no bridge needed)")
     sub.add_parser("chips", help="list supported chip families (no bridge needed)")
     sub.add_parser("keys", help="show your local keyring (no bridge needed)")
-    sub.add_parser("gui", help="open the desktop GUI")
+    s = sub.add_parser("gui", help="open the desktop GUI")
+    s.add_argument("--demo", action="store_true", help="developer: offer a simulated pack in the port list")
     sub.add_parser("ping", help="check the bridge").set_defaults(fn=cmd_ping)
     sub.add_parser("scan", help="list ACKing bus addresses").set_defaults(fn=cmd_scan)
 
@@ -325,6 +327,8 @@ def main(argv: list[str] | None = None) -> None:
     if a.command == "gui":
         if a.chip:
             os.environ["SBSLINK_CHIP"] = a.chip
+        if a.demo:
+            os.environ["SBSLINK_DEMO"] = "1"
         from .gui import main as gui_main
         gui_main()
         return
@@ -336,7 +340,7 @@ def main(argv: list[str] | None = None) -> None:
         Path(a.trace).parent.mkdir(parents=True, exist_ok=True)
         trace = open(a.trace, "a")
     try:
-        with Bridge(port, a.baud, trace=trace) as b:
+        with open_bridge(port, a.baud, trace=trace) as b:
             if a.addr.upper() != "0B":
                 b.set_address(int(a.addr, 16))
             if auto and a.command not in ("detect", "wait"):

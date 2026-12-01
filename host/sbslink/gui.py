@@ -1,7 +1,7 @@
-"""SBSLink desktop GUI (Tkinter, Windows/Linux).
+"""SBSLink desktop GUI (Tkinter, Windows/Linux). No dependencies beyond pyserial.
 
-Read-only by design: live telemetry, chart, CSV recording, pack info/dump and
-a read-only raw console. State-changing service operations stay in the CLI
+Read-only by design: live dashboard, chart, CSV recording, pack details/dump
+and a read-only raw console. State-changing service operations stay in the CLI
 (`sbslink service ... --allow-write`).
 
 All serial I/O runs on one worker thread; the UI thread never blocks.
@@ -23,8 +23,9 @@ from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from . import __version__
-from .bridge import Bridge, BridgeError
+from . import __version__, demo
+from . import theme as T
+from .bridge import BridgeError
 from .chips import FAMILIES, get_family
 from .detect import detect
 from .readout import KNOWN_USB_VIDS, csv_columns, dump, list_ports, read_all, telemetry_regs
@@ -33,9 +34,17 @@ from .sbs import battery_status_flags, temperature_c
 LOG_DIR = Path(os.environ.get("SBSLINK_LOG_DIR", "logs"))
 REPO_URL = "https://github.com/jowinjohnchemban/sbslink"
 DOCS_URL = REPO_URL + "/blob/main/docs"
-ALARM_FLAGS = {"OCA", "TCA", "OTA", "TDA", "RCA", "RTA"}
+ASSETS = Path(__file__).resolve().parent / "assets"
 WRITE_COMMANDS = ("ARM", "WW", "WB")
 CHART_POINTS = 600
+PORT_REFRESH_MS = 2000
+
+ALARM_FLAGS = {"OCA", "TCA", "OTA", "TDA", "RCA", "RTA"}
+FLAG_NAMES = {  # SBS 1.1 BatteryStatus
+    "OCA": "Over-charged alarm", "TCA": "Terminate charge alarm", "OTA": "Over-temperature alarm",
+    "TDA": "Terminate discharge alarm", "RCA": "Remaining capacity alarm", "RTA": "Remaining time alarm",
+    "INIT": "Initialized", "DSG": "Discharging", "FC": "Fully charged", "FD": "Fully discharged",
+}
 
 
 # ---------------------------------------------------------------------------
@@ -46,11 +55,11 @@ class Worker(threading.Thread):
         super().__init__(daemon=True)
         self.jobs: queue.Queue = queue.Queue()
         self.results = results
-        self.bridge: Bridge | None = None
+        self.bridge = None
         self.busy = threading.Event()
 
     def submit(self, job, on_done) -> None:
-        """job(bridge) runs on this thread; on_done(result, error) on the UI thread."""
+        """job(worker) runs on this thread; on_done(result, error) on the UI thread."""
         self.busy.set()
         self.jobs.put((job, on_done))
 
@@ -67,11 +76,57 @@ class Worker(threading.Thread):
 
 
 # ---------------------------------------------------------------------------
-# Chart
+# Widgets
 # ---------------------------------------------------------------------------
+class MetricCard(tk.Frame):
+    """Caption, big value + unit, secondary line, optional progress bar, accent stripe."""
+
+    def __init__(self, master, caption: str, unit: str, accent: str, bar: bool = False, compact: bool = False):
+        super().__init__(master, background=T.CARD, highlightthickness=1, highlightbackground=T.BORDER)
+        self.accent = accent
+        tk.Frame(self, background=accent, height=3).pack(fill="x")
+        body = tk.Frame(self, background=T.CARD, padx=16, pady=8 if compact else 12)
+        body.pack(fill="both", expand=True)
+        tk.Label(body, text=caption.upper(), background=T.CARD, foreground=T.MUTED,
+                 font=T.font(8, "bold")).pack(anchor="w")
+        row = tk.Frame(body, background=T.CARD)
+        row.pack(anchor="w", pady=(2 if compact else 4, 0))
+        self.value = tk.Label(row, text="—", background=T.CARD, foreground=T.TEXT,
+                              font=T.font(18 if compact else 22, "bold"))
+        self.value.pack(side="left")
+        self.unit = tk.Label(row, text=unit, background=T.CARD, foreground=T.MUTED, font=T.font(11))
+        self.unit.pack(side="left", padx=(6, 0), pady=(6 if compact else 10, 0))
+        self.sub = tk.Label(body, text=" ", background=T.CARD, foreground=T.FAINT, font=T.font(9), anchor="w")
+        self.sub.pack(anchor="w", fill="x")
+        self.fraction: float | None = None
+        self.bar_color = accent
+        self.bar = None
+        if bar:
+            self.bar = tk.Canvas(body, height=6, background=T.CARD, highlightthickness=0)
+            self.bar.pack(fill="x", pady=(8, 0))
+            self.bar.bind("<Configure>", lambda e: self._draw_bar())
+
+    def set(self, value: str, sub: str = " ", fraction: float | None = None, tone: str | None = None) -> None:
+        self.value.configure(text=value, foreground=tone or T.TEXT)
+        self.sub.configure(text=sub or " ")
+        self.fraction = fraction
+        self.bar_color = tone or self.accent
+        self._draw_bar()
+
+    def _draw_bar(self) -> None:
+        if not self.bar:
+            return
+        c = self.bar
+        c.delete("all")
+        w = c.winfo_width()
+        c.create_rectangle(0, 0, w, 6, fill=T.CARD_HI, width=0)
+        if self.fraction is not None:
+            c.create_rectangle(0, 0, max(0.0, min(1.0, self.fraction)) * w, 6, fill=self.bar_color, width=0)
+
+
 class Chart(tk.Canvas):
     def __init__(self, master, **kw):
-        super().__init__(master, background="white", highlightthickness=0, **kw)
+        super().__init__(master, background=T.CARD, highlightthickness=0, **kw)
         self.points: deque = deque(maxlen=CHART_POINTS)
         self.label = ""
         self.bind("<Configure>", lambda e: self.redraw())
@@ -88,11 +143,12 @@ class Chart(tk.Canvas):
     def redraw(self) -> None:
         self.delete("all")
         w, h = self.winfo_width(), self.winfo_height()
-        left, right, top, bottom = 70, 15, 25, 30
-        self.create_text(left, 12, text=self.label, anchor="w", font=("TkDefaultFont", 10, "bold"))
-        self.create_rectangle(left, top, w - right, h - bottom, outline="#bbb")
+        left, right, top, bottom = 72, 24, 56, 36
+        self.create_text(left, 26, text=self.label.replace("_", " "), anchor="w", fill=T.TEXT,
+                         font=T.font(12, "bold"))
         if len(self.points) < 2:
-            self.create_text(w / 2, h / 2, text="waiting for data…", fill="#888")
+            self.create_text(w / 2, h / 2, text="Waiting for data. Charts fill while the dashboard is live.",
+                             fill=T.FAINT, font=T.font(10))
             return
         ts = [p[0] for p in self.points]
         vs = [p[1] for p in self.points]
@@ -100,23 +156,50 @@ class Chart(tk.Canvas):
         lo, hi = min(vs), max(vs)
         if hi == lo:
             lo, hi = lo - 1, hi + 1
-        pad = (hi - lo) * 0.08
+        pad = (hi - lo) * 0.1
         lo, hi = lo - pad, hi + pad
 
         def xy(t, v):
-            x = left + (t - t0) / (t1 - t0) * (w - left - right)
-            y = h - bottom - (v - lo) / (hi - lo) * (h - top - bottom)
-            return x, y
+            return (left + (t - t0) / (t1 - t0) * (w - left - right),
+                    h - bottom - (v - lo) / (hi - lo) * (h - top - bottom))
 
-        for frac in (0, 0.5, 1):
+        for frac in (0, 0.25, 0.5, 0.75, 1):
             v = lo + (hi - lo) * frac
             _, y = xy(t0, v)
-            self.create_line(left, y, w - right, y, fill="#eee")
-            self.create_text(left - 6, y, text=f"{v:.4g}", anchor="e", fill="#555")
-        self.create_text(left, h - bottom + 14, text=f"{t0:.0f}s", anchor="w", fill="#555")
-        self.create_text(w - right, h - bottom + 14, text=f"{t1:.0f}s", anchor="e", fill="#555")
+            self.create_line(left, y, w - right, y, fill=T.BORDER, dash=(2, 4) if 0 < frac < 1 else None)
+            self.create_text(left - 10, y, text=f"{v:.4g}", anchor="e", fill=T.FAINT, font=T.font(9))
+        self.create_text(left, h - bottom + 16, text=f"{t0:.0f} s", anchor="w", fill=T.FAINT, font=T.font(9))
+        self.create_text(w - right, h - bottom + 16, text=f"{t1:.0f} s", anchor="e", fill=T.FAINT,
+                         font=T.font(9))
         coords = [c for p in self.points for c in xy(*p)]
-        self.create_line(*coords, fill="#1565c0", width=2)
+        self.create_line(*coords, fill=T.SKY, width=2, smooth=False)
+        x, y = coords[-2], coords[-1]
+        self.create_oval(x - 4, y - 4, x + 4, y + 4, fill=T.SKY, outline=T.CARD, width=2)
+        self.create_text(w - right, 26, text=f"{vs[-1]:.5g}", anchor="e", fill=T.SKY, font=T.font(14, "bold"))
+
+
+def _section(master, text: str, bg: str = T.BG) -> tk.Label:
+    return tk.Label(master, text=text.upper(), background=bg, foreground=T.MUTED, font=T.font(8, "bold"))
+
+
+def _make_tree(master) -> ttk.Treeview:
+    frame = tk.Frame(master, background=T.CARD, highlightthickness=1, highlightbackground=T.BORDER)
+    tree = ttk.Treeview(frame, columns=("cmd", "value"), show="tree headings")
+    tree.heading("#0", text="Field", anchor="w")
+    tree.heading("cmd", text="Command")
+    tree.heading("value", text="Value", anchor="w")
+    tree.column("#0", width=230, stretch=False)
+    tree.column("cmd", width=110, anchor="center", stretch=False)
+    tree.column("value", width=500)
+    tree.tag_configure("odd", background="#0E1830")
+    tree.tag_configure("err", foreground=T.FAINT)
+    tree.tag_configure("section", foreground=T.SKY, font=T.font(10, "bold"))
+    sb = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
+    tree.configure(yscrollcommand=sb.set)
+    sb.pack(side="right", fill="y")
+    tree.pack(side="left", fill="both", expand=True)
+    tree.frame = frame
+    return tree
 
 
 # ---------------------------------------------------------------------------
@@ -126,8 +209,8 @@ class App(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("SBSLink")
-        self.geometry("980x680")
-        self.minsize(760, 520)
+        self._fit_to_screen()
+        T.apply(self)
         self._set_icon()
 
         self.results: queue.Queue = queue.Queue()
@@ -140,23 +223,42 @@ class App(tk.Tk):
         self.auto_chip = chip_env == "auto"
         self.chip = FAMILIES["sbs"] if self.auto_chip else get_family(chip_env)
         self.design_capacity: int | None = None
+        self.bridge_info = ""
         self.start_time = time.monotonic()
         self.history: dict[str, deque] = {}
         self.csv_file = None
         self.csv_writer = None
+        self.last_dump: dict | None = None
 
         self.closing = False
+        self._poll_id = None
+        self._ports_id = None
         self._build_ui()
         self.refresh_ports()
         self._pump_id = self.after(50, self._pump_results)
-        self._poll_id = None
+        self._auto_refresh_ports()
         self.protocol("WM_DELETE_WINDOW", self.on_close)
 
-    # -- UI construction --------------------------------------------------
+    # -- window chrome ----------------------------------------------------
+    def _fit_to_screen(self) -> None:
+        """Size to the screen (leaving room for the taskbar and title bar) and centre."""
+        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+        w = min(1180, sw - 60)
+        h = min(800, sh - 110)
+        x = max(0, (sw - w) // 2)
+        y = max(0, (sh - h) // 2 - 30)
+        self.geometry(f"{w}x{h}+{x}+{y}")
+        self.minsize(min(820, w), min(560, h))
+        if sw <= 1280 or sh <= 800:
+            self.compact = True   # smaller cards on laptop-size screens
+        else:
+            self.compact = False
+
     def _set_icon(self) -> None:
-        icon = Path(__file__).resolve().parent / "assets" / "icon.png"
+        self._icon_img = self._logo_small = None
         try:
-            self._icon_img = tk.PhotoImage(file=str(icon))  # keep a reference
+            self._icon_img = tk.PhotoImage(file=str(ASSETS / "icon.png"))  # keep references
+            self._logo_small = self._icon_img.subsample(2)
             self.iconphoto(True, self._icon_img)
         except (tk.TclError, OSError):
             pass  # cosmetic only
@@ -186,199 +288,286 @@ class App(tk.Tk):
             webbrowser.open("file://" + path)
 
     def show_about(self) -> None:
-        win = tk.Toplevel(self)
+        win = tk.Toplevel(self, background=T.CARD)
         win.title("About SBSLink")
         win.resizable(False, False)
         win.transient(self)
-        frame = ttk.Frame(win, padding=20)
+        frame = tk.Frame(win, background=T.CARD, padx=28, pady=24)
         frame.pack()
-        if getattr(self, "_icon_img", None):
-            ttk.Label(frame, image=self._icon_img).pack()
-        ttk.Label(frame, text="SBSLink", font=("TkDefaultFont", 16, "bold")).pack(pady=(8, 0))
-        ttk.Label(frame, text=f"Version {__version__}", style="Caption.TLabel").pack()
-        ttk.Label(frame, justify="center", wraplength=360, text=(
-            "Open tooling for Smart Battery System (SBS) packs: read, diagnose, log and "
-            "service battery gauges through an ESP32 USB-SMBus bridge.\n\n"
+        if self._icon_img:
+            tk.Label(frame, image=self._icon_img, background=T.CARD).pack()
+        title = tk.Frame(frame, background=T.CARD)
+        title.pack(pady=(10, 0))
+        for text, color in (("SBS", T.EMERALD), ("Link", T.SKY)):
+            tk.Label(title, text=text, background=T.CARD, foreground=color, font=T.font(18, "bold"),
+                     padx=0, bd=0).pack(side="left")
+        tk.Label(frame, text=f"Version {__version__}", background=T.CARD, foreground=T.MUTED).pack()
+        tk.Label(frame, justify="center", wraplength=380, background=T.CARD, foreground=T.TEXT, text=(
+            "Talk to any smart battery's BMS: read, diagnose, log and service SBS gauges "
+            "through an ESP32 USB-SMBus bridge.")).pack(pady=(12, 6))
+        tk.Label(frame, justify="center", wraplength=380, background=T.CARD, foreground=T.AMBER, text=(
             "This window never writes to the gauge. Lithium-ion packs can catch fire: "
-            "read the wiring guide before connecting one.")).pack(pady=12)
-        link = ttk.Label(frame, text=REPO_URL, foreground="#2563EB", cursor="hand2")
+            "read the wiring guide before connecting one.")).pack(pady=(0, 10))
+        link = tk.Label(frame, text=REPO_URL, background=T.CARD, foreground=T.SKY, cursor="hand2")
         link.pack()
         link.bind("<Button-1>", lambda e: webbrowser.open(REPO_URL))
-        ttk.Label(frame, text="MIT License · © SBSLink contributors", style="Caption.TLabel").pack(pady=(8, 12))
+        tk.Label(frame, text="MIT License · © SBSLink contributors", background=T.CARD,
+                 foreground=T.FAINT).pack(pady=(6, 14))
         ttk.Button(frame, text="Close", command=win.destroy).pack()
         win.grab_set()
 
+    # -- layout -----------------------------------------------------------
     def _build_ui(self) -> None:
         self._build_menu()
-        style = ttk.Style(self)
-        if "vista" in style.theme_names():
-            style.theme_use("vista")
-        elif "clam" in style.theme_names():
-            style.theme_use("clam")
-        style.configure("Value.TLabel", font=("TkDefaultFont", 20, "bold"))
-        style.configure("Caption.TLabel", foreground="#666")
-
-        bar = ttk.Frame(self, padding=(10, 8))
-        bar.pack(fill="x")
-        ttk.Label(bar, text="Port").pack(side="left")
-        self.port_var = tk.StringVar()
-        self.port_box = ttk.Combobox(bar, textvariable=self.port_var, width=28, state="readonly")
-        self.port_box.pack(side="left", padx=(4, 2))
-        ttk.Button(bar, text="↻", width=3, command=self.refresh_ports).pack(side="left")
-        ttk.Label(bar, text="Chip").pack(side="left", padx=(14, 0))
-        self.chip_var = tk.StringVar(value="auto" if self.auto_chip else self.chip.key)
-        chip_box = ttk.Combobox(bar, textvariable=self.chip_var, values=["auto", *FAMILIES], width=10,
-                                state="readonly")
-        chip_box.pack(side="left", padx=4)
-        chip_box.bind("<<ComboboxSelected>>", lambda e: self.on_chip_change())
-        self.connect_btn = ttk.Button(bar, text="Connect", command=self.toggle_connect)
-        self.connect_btn.pack(side="left", padx=(14, 0))
-        self.status_var = tk.StringVar(value="Disconnected")
-        ttk.Label(bar, textvariable=self.status_var, style="Caption.TLabel").pack(side="left", padx=12)
-
+        self._build_header()
+        self._build_statusbar()
         self.tabs = ttk.Notebook(self)
-        self.tabs.pack(fill="both", expand=True, padx=10, pady=(0, 10))
-        self._build_live_tab()
+        self.tabs.pack(fill="both", expand=True, padx=16, pady=(12, 8))
+        self._build_dashboard_tab()
         self._build_chart_tab()
-        self._build_info_tab()
+        self._build_details_tab()
         self._build_console_tab()
+        self._show_dashboard(False)
 
-    def _build_live_tab(self) -> None:
-        tab = ttk.Frame(self.tabs, padding=10)
-        self.tabs.add(tab, text="Live")
+    def _build_header(self) -> None:
+        bar = tk.Frame(self, background=T.HEADER, padx=16, pady=10)
+        bar.pack(fill="x")
+        if self._logo_small:
+            tk.Label(bar, image=self._logo_small, background=T.HEADER).pack(side="left")
+        word = tk.Frame(bar, background=T.HEADER)
+        word.pack(side="left", padx=(10, 0))
+        for text, color in (("SBS", T.EMERALD), ("Link", T.SKY)):
+            tk.Label(word, text=text, background=T.HEADER, foreground=color, font=T.font(15, "bold"),
+                     padx=0, bd=0).pack(side="left")
 
-        cards = ttk.Frame(tab)
-        cards.pack(fill="x")
-        self.cards: dict[str, tk.StringVar] = {}
-        for key, caption in [("voltage", "Voltage"), ("current", "Current"), ("soc", "Charge"),
-                             ("temp", "Temperature"), ("cycles", "Cycles"), ("health", "Health")]:
-            f = ttk.Frame(cards, padding=(12, 6), relief="groove")
-            f.pack(side="left", expand=True, fill="x", padx=4)
-            ttk.Label(f, text=caption, style="Caption.TLabel").pack(anchor="w")
-            var = tk.StringVar(value="—")
-            ttk.Label(f, textvariable=var, style="Value.TLabel").pack(anchor="w")
-            self.cards[key] = var
+        self.pill = tk.Label(bar, font=T.font(9, "bold"), padx=12, pady=4)
+        self.pill.pack(side="right")
+        self.connect_btn = ttk.Button(bar, text="Connect", style="Accent.TButton", command=self.toggle_connect)
+        self.connect_btn.pack(side="right", padx=(0, 14))
 
-        self.flags_text = tk.Text(tab, height=1, relief="flat", background=self.cget("background"),
-                                  font=("TkDefaultFont", 10, "bold"))
-        self.flags_text.tag_configure("alarm", foreground="#c62828")
-        self.flags_text.tag_configure("ok", foreground="#2e7d32")
-        self.flags_text.tag_configure("muted", foreground="#666")
-        self.flags_text.pack(fill="x", pady=(10, 4))
+        self.chip_var = tk.StringVar(value="auto" if self.auto_chip else self.chip.key)
+        chip_box = ttk.Combobox(bar, textvariable=self.chip_var, values=["auto", *FAMILIES], width=9,
+                                state="readonly")
+        chip_box.pack(side="right", padx=(6, 14))
+        chip_box.bind("<<ComboboxSelected>>", lambda e: self.on_chip_change())
+        tk.Label(bar, text="Chip", background=T.HEADER, foreground=T.MUTED).pack(side="right")
+
+        ttk.Button(bar, text="⟳", width=3, style="Icon.TButton", command=self.refresh_ports).pack(
+            side="right", padx=(4, 14))
+        self.port_var = tk.StringVar()
+        self.port_box = ttk.Combobox(bar, textvariable=self.port_var, width=30, state="readonly")
+        self.port_box.pack(side="right", padx=(6, 0))
+        tk.Label(bar, text="Port", background=T.HEADER, foreground=T.MUTED).pack(side="right")
+        self._set_pill("offline")
+
+    def _build_statusbar(self) -> None:
+        bar = tk.Frame(self, background=T.HEADER, padx=16, pady=6)
+        bar.pack(side="bottom", fill="x")
+        self.status_var = tk.StringVar(value="Not connected")
+        tk.Label(bar, textvariable=self.status_var, background=T.HEADER, foreground=T.MUTED,
+                 anchor="w").pack(side="left", fill="x", expand=True)
+        self.info_var = tk.StringVar(value=f"v{__version__} · read-only")
+        tk.Label(bar, textvariable=self.info_var, background=T.HEADER, foreground=T.FAINT).pack(side="right")
+
+    def _build_dashboard_tab(self) -> None:
+        tab = tk.Frame(self.tabs, background=T.BG, pady=8)
+        self.tabs.add(tab, text="Dashboard")
+
+        # Empty state (disconnected)
+        self.empty = tk.Frame(tab, background=T.BG)
+        card = tk.Frame(self.empty, background=T.CARD, padx=36, pady=30, highlightthickness=1,
+                        highlightbackground=T.BORDER)
+        card.place(relx=0.5, rely=0.45, anchor="center")
+        if self._icon_img:
+            tk.Label(card, image=self._icon_img, background=T.CARD).pack()
+        tk.Label(card, text="Connect to a battery's BMS", background=T.CARD, foreground=T.TEXT,
+                 font=T.font(16, "bold")).pack(pady=(12, 2))
+        tk.Label(card, text="SBSLink reads smart-battery gauges over SMBus through an ESP32 bridge.",
+                 background=T.CARD, foreground=T.MUTED).pack(pady=(0, 16))
+        steps = [
+            "Flash sbslink-bridge to an ESP32 and plug it in over USB.",
+            "Wire SMBD → GPIO21, SMBC → GPIO22, PACK− → GND. Never connect PACK+.",
+            "Pick the port above and press Connect.",
+        ]
+        for n, text in enumerate(steps, 1):
+            row = tk.Frame(card, background=T.CARD)
+            row.pack(anchor="w", pady=3)
+            tk.Label(row, text=str(n), width=2, background=T.CARD_HI, foreground=T.SKY,
+                     font=T.font(10, "bold")).pack(side="left")
+            tk.Label(row, text=text, background=T.CARD, foreground=T.TEXT).pack(side="left", padx=(10, 0))
+        buttons = tk.Frame(card, background=T.CARD)
+        buttons.pack(pady=(20, 0))
+        ttk.Button(buttons, text="Connect", style="Accent.TButton", command=self.toggle_connect).pack(side="left")
+        ttk.Button(buttons, text="Wiring guide",
+                   command=lambda: webbrowser.open(DOCS_URL + "/wiring.md")).pack(side="left", padx=(8, 0))
+        if demo.enabled():
+            tk.Label(card, text="Developer demo enabled: pick the 'demo' port for a simulated pack.",
+                     background=T.CARD, foreground=T.AMBER, font=T.font(9)).pack(pady=(14, 0))
+
+        # Live view (connected)
+        self.live = tk.Frame(tab, background=T.BG)
+        self.banner = tk.Label(self.live, background=T.AMBER_BG, foreground=T.AMBER, anchor="w", padx=14, pady=8,
+                               text="Bridge connected, but no gauge answers at 0x0B. Check SMBD/SMBC/GND "
+                                    "wiring, or wake the pack on its charger.")
+        grid = tk.Frame(self.live, background=T.BG)
+        grid.pack(fill="x", pady=(4, 0))
+        self.grid_frame = grid
+        specs = [
+            ("voltage", "Voltage", "V", T.SKY, False),
+            ("current", "Current", "A", T.SKY, False),
+            ("soc", "Charge", "%", T.EMERALD, True),
+            ("temp", "Temperature", "°C", T.AMBER, False),
+            ("cycles", "Cycle count", "", T.SKY, False),
+            ("health", "Health", "%", T.EMERALD, True),
+        ]
+        self.cards: dict[str, MetricCard] = {}
+        for i, (key, caption, unit, accent, bar) in enumerate(specs):
+            c = MetricCard(grid, caption, unit, accent, bar, compact=self.compact)
+            c.grid(row=i // 3, column=i % 3, sticky="nsew", padx=(0 if i % 3 == 0 else 6, 0 if i % 3 == 2 else 6),
+                   pady=4 if self.compact else 6)
+            self.cards[key] = c
+        for col in range(3):
+            grid.columnconfigure(col, weight=1, uniform="cards")
+
+        flags = tk.Frame(self.live, background=T.BG)
+        flags.pack(fill="x", pady=(8 if self.compact else 12, 0))
+        _section(flags, "Battery status").pack(side="left", padx=(0, 12))
+        self.chips = tk.Frame(flags, background=T.BG)
+        self.chips.pack(side="left", fill="x", expand=True)
+
+        ctl = tk.Frame(self.live, background=T.BG)
+        ctl.pack(fill="x", pady=(10 if self.compact else 14, 8))
+        _section(ctl, "All registers").pack(side="left")
+        self.record_btn = ttk.Button(ctl, text="●  Record CSV", command=self.toggle_recording)
+        self.record_btn.pack(side="right")
+        self.poll_btn = ttk.Button(ctl, text="Pause", command=self.toggle_polling)
+        self.poll_btn.pack(side="right", padx=(0, 8))
+        tk.Label(ctl, text="s", background=T.BG, foreground=T.MUTED).pack(side="right", padx=(4, 14))
+        self.interval_var = tk.DoubleVar(value=1.0)
+        ttk.Spinbox(ctl, from_=0.5, to=60, increment=0.5, textvariable=self.interval_var,
+                    width=5).pack(side="right")
+        tk.Label(ctl, text="Every", background=T.BG, foreground=T.MUTED).pack(side="right", padx=(0, 6))
+
+        self.table = _make_tree(self.live)
+        self.table.frame.pack(fill="both", expand=True)
         self._set_flags(None)
 
-        ctl = ttk.Frame(tab)
-        ctl.pack(fill="x", pady=4)
-        self.poll_btn = ttk.Button(ctl, text="Start polling", command=self.toggle_polling, state="disabled")
-        self.poll_btn.pack(side="left")
-        ttk.Label(ctl, text="every").pack(side="left", padx=(10, 2))
-        self.interval_var = tk.DoubleVar(value=2.0)
-        ttk.Spinbox(ctl, from_=0.5, to=60, increment=0.5, textvariable=self.interval_var,
-                    width=5).pack(side="left")
-        ttk.Label(ctl, text="s").pack(side="left", padx=(2, 14))
-        self.record_var = tk.BooleanVar()
-        ttk.Checkbutton(ctl, text="Record CSV", variable=self.record_var,
-                        command=self.toggle_recording).pack(side="left")
-        self.record_label = tk.StringVar()
-        ttk.Label(ctl, textvariable=self.record_label, style="Caption.TLabel").pack(side="left", padx=8)
-
-        self.table = ttk.Treeview(tab, columns=("cmd", "value"), show="tree headings")
-        self.table.heading("#0", text="Field")
-        self.table.heading("cmd", text="Cmd")
-        self.table.heading("value", text="Value")
-        self.table.column("#0", width=220)
-        self.table.column("cmd", width=60, anchor="center")
-        self.table.column("value", width=500)
-        self.table.pack(fill="both", expand=True, pady=(6, 0))
-
     def _build_chart_tab(self) -> None:
-        tab = ttk.Frame(self.tabs, padding=10)
+        tab = tk.Frame(self.tabs, background=T.BG, padx=0, pady=12)
         self.tabs.add(tab, text="Chart")
-        top = ttk.Frame(tab)
+        top = tk.Frame(tab, background=T.BG)
         top.pack(fill="x")
-        ttk.Label(top, text="Field").pack(side="left")
+        tk.Label(top, text="Field", background=T.BG, foreground=T.MUTED).pack(side="left")
         self.chart_field = tk.StringVar(value="voltage")
         self.chart_box = ttk.Combobox(top, textvariable=self.chart_field, width=26, state="readonly")
-        self.chart_box.pack(side="left", padx=6)
+        self.chart_box.pack(side="left", padx=8)
         self.chart_box.bind("<<ComboboxSelected>>", lambda e: self._refresh_chart())
-        ttk.Label(top, text=f"last {CHART_POINTS} samples; uses Live polling",
-                  style="Caption.TLabel").pack(side="left", padx=10)
-        self.chart = Chart(tab)
-        self.chart.pack(fill="both", expand=True, pady=(8, 0))
+        tk.Label(top, text=f"Last {CHART_POINTS} samples", background=T.BG, foreground=T.FAINT).pack(side="left")
+        wrap = tk.Frame(tab, background=T.CARD, highlightthickness=1, highlightbackground=T.BORDER)
+        wrap.pack(fill="both", expand=True, pady=(10, 0))
+        self.chart = Chart(wrap)
+        self.chart.pack(fill="both", expand=True)
         self._update_chart_fields()
 
-    def _build_info_tab(self) -> None:
-        tab = ttk.Frame(self.tabs, padding=10)
-        self.tabs.add(tab, text="Info")
-        top = ttk.Frame(tab)
+    def _build_details_tab(self) -> None:
+        tab = tk.Frame(self.tabs, background=T.BG, pady=12)
+        self.tabs.add(tab, text="Details")
+        top = tk.Frame(tab, background=T.BG)
         top.pack(fill="x")
-        self.read_info_btn = ttk.Button(top, text="Read all", command=self.read_info, state="disabled")
+        self.read_info_btn = ttk.Button(top, text="Read all", style="Accent.TButton", command=self.read_info,
+                                        state="disabled")
         self.read_info_btn.pack(side="left")
-        self.save_dump_btn = ttk.Button(top, text="Save dump…", command=self.save_dump, state="disabled")
-        self.save_dump_btn.pack(side="left", padx=6)
-        self.security_var = tk.StringVar()
-        ttk.Label(top, textvariable=self.security_var, style="Caption.TLabel").pack(side="left", padx=12)
-        self.info_tree = ttk.Treeview(tab, columns=("cmd", "value"), show="tree headings")
-        self.info_tree.heading("#0", text="Field")
-        self.info_tree.heading("cmd", text="Cmd")
-        self.info_tree.heading("value", text="Value")
-        self.info_tree.column("#0", width=240)
-        self.info_tree.column("cmd", width=60, anchor="center")
-        self.info_tree.column("value", width=520)
-        self.info_tree.pack(fill="both", expand=True, pady=(8, 0))
-        self.last_dump: dict | None = None
+        self.save_dump_btn = ttk.Button(top, text="Save JSON…", command=self.save_dump, state="disabled")
+        self.save_dump_btn.pack(side="left", padx=8)
+        self.security = tk.Label(top, text="", background=T.BG, font=T.font(9, "bold"), padx=10, pady=3)
+        self.security.pack(side="right")
+        tk.Label(tab, background=T.BG, foreground=T.FAINT, anchor="w", text=(
+            "Pack identity, telemetry and, for TI families, chip status read with documented "
+            "read-only queries (works on sealed packs).")).pack(fill="x", pady=(8, 8))
+        self.info_tree = _make_tree(tab)
+        self.info_tree.frame.pack(fill="both", expand=True)
 
     def _build_console_tab(self) -> None:
-        tab = ttk.Frame(self.tabs, padding=10)
+        tab = tk.Frame(self.tabs, background=T.BG, pady=12)
         self.tabs.add(tab, text="Console")
-        ttk.Label(tab, text="Raw bridge protocol (read-only here): PING SCAN ADDR RW RB. "
-                            "Writes: use the CLI with --allow-write.", style="Caption.TLabel").pack(anchor="w")
-        self.console = tk.Text(tab, height=20, font=("Consolas", 10), state="disabled")
-        self.console.pack(fill="both", expand=True, pady=6)
-        row = ttk.Frame(tab)
+        tk.Label(tab, background=T.BG, foreground=T.FAINT, anchor="w", text=(
+            "Raw bridge protocol, read-only: PING  SCAN  ADDR  RW  RB  MQ. Writes are CLI-only "
+            "(sbslink … --allow-write).")).pack(fill="x")
+        wrap = tk.Frame(tab, background=T.CARD, highlightthickness=1, highlightbackground=T.BORDER)
+        wrap.pack(fill="both", expand=True, pady=8)
+        self.console = tk.Text(wrap, height=20, font=(T.MONO, 10), state="disabled", background=T.CARD,
+                               foreground=T.TEXT, insertbackground=T.TEXT, relief="flat", padx=12, pady=10,
+                               selectbackground="#1D3557", highlightthickness=0)
+        self.console.tag_configure("cmd", foreground=T.SKY)
+        self.console.tag_configure("err", foreground=T.RED)
+        self.console.tag_configure("note", foreground=T.FAINT)
+        sb = ttk.Scrollbar(wrap, orient="vertical", command=self.console.yview)
+        self.console.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        self.console.pack(fill="both", expand=True)
+        row = tk.Frame(tab, background=T.BG)
         row.pack(fill="x")
-        self.console_entry = ttk.Entry(row)
+        self.console_entry = ttk.Entry(row, font=(T.MONO, 10))
         self.console_entry.pack(side="left", fill="x", expand=True)
         self.console_entry.bind("<Return>", lambda e: self.send_console())
-        ttk.Button(row, text="Send", command=self.send_console).pack(side="left", padx=(6, 0))
+        ttk.Button(row, text="Send", command=self.send_console).pack(side="left", padx=(8, 0))
 
-    # -- helpers ----------------------------------------------------------
-    def _pump_results(self) -> None:
-        if self.closing:
-            return
-        try:
-            while True:
-                on_done, result, error = self.results.get_nowait()
-                on_done(result, error)
-        except queue.Empty:
-            pass
-        self._pump_id = self.after(50, self._pump_results)
+    # -- small UI helpers -------------------------------------------------
+    def _set_pill(self, state: str) -> None:
+        text, fg, bg = {
+            "offline": ("●  Offline", T.MUTED, T.CARD_HI),
+            "connecting": ("●  Connecting…", T.SKY, "#0C2A3D"),
+            "live": ("●  Live", T.EMERALD, T.GREEN_BG),
+            "paused": ("❚❚  Paused", T.SKY, "#0C2A3D"),
+            "nogauge": ("●  No gauge", T.AMBER, T.AMBER_BG),
+            "error": ("●  Error", T.RED, T.RED_BG),
+        }[state]
+        self.pill.configure(text=text, foreground=fg, background=bg)
+
+    def _status(self, text: str) -> None:
+        self.status_var.set(text)
+
+    def _show_dashboard(self, connected: bool) -> None:
+        if connected:
+            self.empty.pack_forget()
+            self.live.pack(fill="both", expand=True)
+        else:
+            self.live.pack_forget()
+            self.empty.pack(fill="both", expand=True)
 
     def _set_flags(self, raw: int | None) -> None:
-        t = self.flags_text
-        t.configure(state="normal")
-        t.delete("1.0", "end")
-        t.insert("end", "Status: ", "muted")
+        for w in self.chips.winfo_children():
+            w.destroy()
         if raw is None:
-            t.insert("end", "—", "muted")
-        else:
-            for flag in battery_status_flags(raw):
-                t.insert("end", flag + "  ", "alarm" if flag in ALARM_FLAGS or
-                         (flag.startswith("EC=") and flag != "EC=OK") else "ok")
-            t.insert("end", f"(0x{raw:04X})", "muted")
-        t.configure(state="disabled")
+            tk.Label(self.chips, text="—", background=T.BG, foreground=T.FAINT).pack(side="left")
+            return
+        for flag in battery_status_flags(raw):
+            if flag in ALARM_FLAGS or (flag.startswith("EC=") and flag != "EC=OK"):
+                fg, bg = T.RED, T.RED_BG
+            elif flag == "EC=OK":
+                fg, bg = T.EMERALD, T.GREEN_BG
+            else:
+                fg, bg = T.MUTED, T.CARD_HI
+            name = FLAG_NAMES.get(flag)
+            text = f"{flag} · {name}" if name else flag
+            tk.Label(self.chips, text=text, foreground=fg, background=bg, font=T.font(9, "bold"),
+                     padx=10, pady=3).pack(side="left", padx=(0, 6))
+        tk.Label(self.chips, text=f"0x{raw:04X}", background=T.BG, foreground=T.FAINT,
+                 font=(T.MONO, 9)).pack(side="left", padx=(4, 0))
 
-    def _console_print(self, text: str) -> None:
+    def _console_print(self, text: str, tag: str | None = None) -> None:
         self.console.configure(state="normal")
-        self.console.insert("end", text + "\n")
+        self.console.insert("end", text + "\n", tag or ())
         self.console.see("end")
         self.console.configure(state="disabled")
 
-    def _set_connected_ui(self, on: bool) -> None:
-        state = "normal" if on else "disabled"
-        for btn in (self.poll_btn, self.read_info_btn):
-            btn.configure(state=state)
-        self.connect_btn.configure(text="Disconnect" if on else "Connect")
+    def _fill_tree(self, tree: ttk.Treeview, results: dict, parent: str = "") -> None:
+        for n, (name, r) in enumerate(results.items()):
+            tags = ("odd",) if n % 2 else ()
+            if "error" in r:
+                tags += ("err",)
+            tree.insert(parent, "end", text=name, values=(r["cmd"], r.get("text") or f"[{r['error']}]"),
+                        tags=tags)
 
     def _numeric_fields(self) -> list[str]:
         names = [r.name for r in telemetry_regs(self.chip) if r.kind in ("u16", "s16")]
@@ -395,14 +584,36 @@ class App(tk.Tk):
         name = self.chart_field.get()
         self.chart.set_series(name, self.history.get(name, []))
 
-    # -- connection -------------------------------------------------------
+    def _pump_results(self) -> None:
+        if self.closing:
+            return
+        try:
+            while True:
+                on_done, result, error = self.results.get_nowait()
+                on_done(result, error)
+        except queue.Empty:
+            pass
+        self._pump_id = self.after(50, self._pump_results)
+
+    # -- ports and connection ---------------------------------------------
     def refresh_ports(self) -> None:
         ports = list_ports()
         labels = [f"{p.device} - {p.description}" for p in ports]
-        self.port_box.configure(values=labels)
+        if demo.enabled():
+            labels.append("demo - simulated pack (developer)")
+        if labels != list(self.port_box.cget("values") or ()):
+            self.port_box.configure(values=labels)
         known = [lbl for p, lbl in zip(ports, labels) if p.vid in KNOWN_USB_VIDS]
-        if not self.port_var.get() and (known or labels):
-            self.port_var.set((known or labels)[0])
+        if self.port_var.get() not in labels:
+            self.port_var.set((known or labels or [""])[0])
+
+    def _auto_refresh_ports(self) -> None:
+        """Pick up plugged/unplugged adapters while disconnected."""
+        if self.closing:
+            return
+        if not self.connected:
+            self.refresh_ports()
+        self._ports_id = self.after(PORT_REFRESH_MS, self._auto_refresh_ports)
 
     def on_chip_change(self) -> None:
         self.auto_chip = self.chip_var.get() == "auto"
@@ -418,17 +629,17 @@ class App(tk.Tk):
         if self.connected:
             self.disconnect()
             return
-        port = self.port_var.get().split(" - ")[0]
+        port = self.port_var.get().split(" - ")[0].strip()
         if not port:
-            messagebox.showwarning("SBSLink", "Select a serial port first.")
+            messagebox.showwarning("SBSLink", "No serial port found. Plug in the ESP32 bridge, then pick its port.")
             return
-        self.status_var.set(f"Connecting to {port}…")
+        self._status(f"Connecting to {port}…")
+        self._set_pill("connecting")
         self.connect_btn.configure(state="disabled")
-
         auto = self.auto_chip
 
         def job(w: Worker):
-            w.bridge = Bridge(port)
+            w.bridge = demo.open_bridge(port)
             try:
                 design = w.bridge.read_word(0x18)
             except BridgeError:
@@ -439,31 +650,38 @@ class App(tk.Tk):
         def done(result, error):
             self.connect_btn.configure(state="normal")
             if error:
-                self.status_var.set("Disconnected")
+                self._set_pill("error")
+                self._status(f"Could not connect on {port}: {error}")
                 messagebox.showerror("SBSLink", f"Could not connect on {port}:\n{error}")
                 return
             info, self.design_capacity, detection = result
             if detection is not None:
                 use = detection.family if detection.confidence in ("medium", "high") else "sbs"
                 self._set_chip(FAMILIES[use or "sbs"])
-                self._console_print(f"auto-detect: {detection.summary()}")
+                self._console_print(f"auto-detect: {detection.summary()}", "note")
                 for line in detection.evidence:
-                    self._console_print(f"  - {line}")
+                    self._console_print(f"  - {line}", "note")
             self.connected = True
+            self.bridge_info = info
             self.start_time = time.monotonic()
             self.history.clear()
-            self.status_var.set(f"{port}: {info}  chip: {self.chip.key}"
-                                + ("" if self.design_capacity else "  (no gauge answering)"))
-            self._set_connected_ui(True)
-            self._console_print(f"connected: {info}")
+            self.connect_btn.configure(text="Disconnect", style="TButton")
+            self.read_info_btn.configure(state="normal")
+            words = info.split()
+            bridge = f"bridge v{words[1]}" if len(words) > 1 else "bridge"
+            self.info_var.set(f"{port} · {self.chip.title} · {bridge}" + (" (simulated)" if "DEMO" in words else ""))
+            self._status(f"Connected to {port}")
+            self._console_print(f"connected: {info}", "note")
+            self._show_dashboard(True)
+            self.polling = True
+            self.poll_btn.configure(text="Pause")
+            self._poll()
 
         self.worker.submit(job, done)
 
     def disconnect(self) -> None:
         self.polling = False
-        self.poll_btn.configure(text="Start polling")
-        self.record_var.set(False)
-        self.toggle_recording()
+        self._stop_recording()
 
         def job(w: Worker):
             if w.bridge:
@@ -472,14 +690,20 @@ class App(tk.Tk):
 
         self.worker.submit(job, lambda r, e: None)
         self.connected = False
-        self._set_connected_ui(False)
+        self.connect_btn.configure(text="Connect", style="Accent.TButton")
+        self.read_info_btn.configure(state="disabled")
         self.save_dump_btn.configure(state="disabled")
-        self.status_var.set("Disconnected")
+        self.banner.pack_forget()
+        self._set_pill("offline")
+        self._status("Disconnected")
+        self.info_var.set(f"v{__version__} · read-only")
+        self._show_dashboard(False)
 
     # -- polling ----------------------------------------------------------
     def toggle_polling(self) -> None:
         self.polling = not self.polling
-        self.poll_btn.configure(text="Stop polling" if self.polling else "Start polling")
+        self.poll_btn.configure(text="Pause" if self.polling else "Resume")
+        self._set_pill("live" if self.polling else "paused")
         if self.polling:
             self._poll()
 
@@ -490,50 +714,79 @@ class App(tk.Tk):
         try:
             interval_ms = max(250, int(float(self.interval_var.get()) * 1000))
         except (tk.TclError, ValueError):
-            interval_ms = 2000
+            interval_ms = 1000
         if not self.worker.busy.is_set():
             regs = telemetry_regs(self.chip)
             self.worker.submit(lambda w: read_all(w.bridge, regs), self._on_sample)
         self._poll_id = self.after(interval_ms, self._poll)
 
     def _on_sample(self, results: dict | None, error) -> None:
+        if not self.connected:
+            return
         if error or results is None:
-            self.status_var.set(f"Read failed: {error}")
+            self._set_pill("error")
+            self._status(f"Read failed: {error}")
             return
         elapsed = round(time.monotonic() - self.start_time, 3)
+        errors = [n for n, r in results.items() if "error" in r]
+        no_gauge = len(errors) == len(results)
+        if no_gauge:
+            self.banner.pack(fill="x", before=self.grid_frame, pady=(12, 0))
+            self._set_pill("nogauge")
+        else:
+            self.banner.pack_forget()
+            self._set_pill("live" if self.polling else "paused")
 
         self.table.delete(*self.table.get_children())
-        for name, r in results.items():
-            self.table.insert("", "end", text=name, values=(r["cmd"], r.get("text") or f"[{r['error']}]"))
+        self._fill_tree(self.table, results)
 
         def val(name):
             r = results.get(name, {})
             return r.get("value") if "value" in r else None
 
-        v, i, soc, cyc, fcc = (val("voltage"), val("current"), val("relative_soc"),
-                               val("cycle_count"), val("full_charge_capacity"))
+        v, i, soc, cyc = val("voltage"), val("current"), val("relative_soc"), val("cycle_count")
+        rem, fcc = val("remaining_capacity"), val("full_charge_capacity")
         temp_raw = results.get("temperature", {}).get("raw")
         temp = temperature_c(temp_raw) if isinstance(temp_raw, int) else None
-        self.cards["voltage"].set(f"{v / 1000:.3f} V" if v is not None else "—")
-        self.cards["current"].set(f"{i / 1000:+.3f} A" if i is not None else "—")
-        self.cards["soc"].set(f"{soc} %" if soc is not None else "—")
-        self.cards["temp"].set(f"{temp:.1f} °C" if temp is not None else "—")
-        self.cards["cycles"].set(str(cyc) if cyc is not None else "—")
-        self.cards["health"].set(f"{fcc / self.design_capacity * 100:.0f} %"
-                                 if fcc is not None and self.design_capacity else "—")
+        cells = [val(f"cell{n}_voltage") for n in range(1, 5)]
+        cells = [c for c in cells if isinstance(c, int) and c > 0]
+
+        self.cards["voltage"].set(f"{v / 1000:.2f}" if v is not None else "—",
+                                  "Cells " + " · ".join(f"{c / 1000:.3f}" for c in cells) if cells else "Pack voltage")
+        if i is not None:
+            state = "Charging" if i > 20 else "Discharging" if i < -20 else "Idle"
+            self.cards["current"].set(f"{i / 1000:+.2f}", state)
+        else:
+            self.cards["current"].set("—")
+        if soc is not None:
+            tone = T.RED if soc < 10 else T.AMBER if soc < 20 else None
+            self.cards["soc"].set(str(soc), f"{rem} of {fcc} mAh" if rem is not None and fcc else " ",
+                                  soc / 100, tone)
+        else:
+            self.cards["soc"].set("—")
+        if temp is not None:
+            tone = T.RED if temp >= 55 else T.AMBER if temp >= 45 else None
+            self.cards["temp"].set(f"{temp:.1f}", "Gauge sensor", tone=tone)
+        else:
+            self.cards["temp"].set("—")
+        self.cards["cycles"].set(str(cyc) if cyc is not None else "—", "Charge cycles counted by the gauge")
+        if fcc is not None and self.design_capacity:
+            health = fcc / self.design_capacity * 100
+            tone = T.RED if health < 60 else T.AMBER if health < 80 else None
+            self.cards["health"].set(f"{health:.0f}", f"{fcc} of {self.design_capacity} mAh design",
+                                     health / 100, tone)
+        else:
+            self.cards["health"].set("—", "Needs DesignCapacity and FullChargeCapacity")
         bs = val("battery_status")
         self._set_flags(bs)
 
         row = {"time": datetime.now().isoformat(timespec="milliseconds"), "elapsed_s": elapsed}
-        errors = []
         for name, r in results.items():
             if "value" in r:
                 row[name] = r["value"]
-            else:
-                errors.append(f"{name}:{r['error'].split()[0]}")
         row["temperature_c"] = temp
         row["battery_flags"] = " ".join(battery_status_flags(bs)) if bs is not None else ""
-        row["errors"] = " ".join(errors)
+        row["errors"] = " ".join(f"{n}:{results[n]['error'].split()[0]}" for n in errors)
 
         for name in self._numeric_fields():
             value = row.get(name)
@@ -545,47 +798,66 @@ class App(tk.Tk):
         if self.csv_writer:
             self.csv_writer.writerow(row)
             self.csv_file.flush()
-        self.status_var.set(self.status_var.get().split("  |")[0] +
-                            (f"  |  {len(errors)} read errors" if errors else ""))
+        rec = f"  ·  recording to {Path(self.csv_file.name).name}" if self.csv_file else ""
+        errs = f"  ·  {len(errors)} registers not readable" if errors and not no_gauge else ""
+        self._status(f"Updated {datetime.now():%H:%M:%S}{rec}{errs}")
 
     # -- recording ----------------------------------------------------------
     def toggle_recording(self) -> None:
-        if self.record_var.get() and not self.csv_file:
-            LOG_DIR.mkdir(parents=True, exist_ok=True)
-            path = LOG_DIR / f"telemetry-{datetime.now():%Y%m%d-%H%M%S}.csv"
-            self.csv_file = path.open("w", newline="")
-            self.csv_writer = csv.DictWriter(self.csv_file, fieldnames=csv_columns(telemetry_regs(self.chip)),
-                                             extrasaction="ignore")
-            self.csv_writer.writeheader()
-            self.record_label.set(f"→ {path}")
-            if not self.polling and self.connected:
-                self.toggle_polling()
-        elif not self.record_var.get() and self.csv_file:
+        if self.csv_file:
+            self._stop_recording()
+            return
+        if not self.connected:
+            return
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        path = LOG_DIR / f"telemetry-{datetime.now():%Y%m%d-%H%M%S}.csv"
+        self.csv_file = path.open("w", newline="")
+        self.csv_writer = csv.DictWriter(self.csv_file, fieldnames=csv_columns(telemetry_regs(self.chip)),
+                                         extrasaction="ignore")
+        self.csv_writer.writeheader()
+        self.record_btn.configure(text="■  Stop recording")
+        self._status(f"Recording to {path}")
+        if not self.polling:
+            self.toggle_polling()
+
+    def _stop_recording(self) -> None:
+        if self.csv_file:
+            name = self.csv_file.name
             self.csv_file.close()
             self.csv_file = self.csv_writer = None
-            self.record_label.set("")
+            self._status(f"Saved {name}")
+        self.record_btn.configure(text="●  Record CSV")
 
-    # -- info / dump -------------------------------------------------------
+    # -- details / dump ------------------------------------------------------
     def read_info(self) -> None:
         chip = self.chip
         self.read_info_btn.configure(state="disabled")
+        self._status("Reading everything readable…")
 
         def done(data, error):
-            self.read_info_btn.configure(state="normal")
+            self.read_info_btn.configure(state="normal" if self.connected else "disabled")
             if error:
+                self._status(f"Read failed: {error}")
                 messagebox.showerror("SBSLink", f"Read failed:\n{error}")
                 return
             self.last_dump = data
             self.info_tree.delete(*self.info_tree.get_children())
-            for section in ("info", "telemetry", "chip_status", "mac_status"):
-                if section not in data:
-                    continue
-                parent = self.info_tree.insert("", "end", text=section, open=True)
-                for name, r in data[section].items():
-                    self.info_tree.insert(parent, "end", text=name,
-                                          values=(r["cmd"], r.get("text") or f"[{r['error']}]"))
-            self.security_var.set(f"Security: {data.get('security_mode', 'n/a for this chip family')}")
+            titles = {"info": "Pack identity", "telemetry": "Telemetry", "chip_status": "Chip status (SBS)",
+                      "mac_status": "Chip status (ManufacturerAccess)"}
+            for section, title in titles.items():
+                if section in data:
+                    parent = self.info_tree.insert("", "end", text=title, open=True, tags=("section",))
+                    self._fill_tree(self.info_tree, data[section], parent)
+            mode = data.get("security_mode")
+            if mode:
+                sealed = mode.startswith("SEALED")
+                self.security.configure(text=f"Security: {mode}", foreground=T.AMBER if sealed else T.EMERALD,
+                                        background=T.AMBER_BG if sealed else T.GREEN_BG)
+            else:
+                self.security.configure(text="Security: n/a for this chip family", foreground=T.MUTED,
+                                        background=T.CARD_HI)
             self.save_dump_btn.configure(state="normal")
+            self._status("Details read")
 
         self.worker.submit(lambda w: dump(w.bridge, chip), done)
 
@@ -598,7 +870,7 @@ class App(tk.Tk):
             defaultextension=".json", filetypes=[("JSON", "*.json")])
         if path:
             Path(path).write_text(json.dumps(self.last_dump, indent=2))
-            self.security_var.set(self.security_var.get() + f"   saved {Path(path).name}")
+            self._status(f"Saved {path}")
 
     # -- console ------------------------------------------------------------
     def send_console(self) -> None:
@@ -606,16 +878,19 @@ class App(tk.Tk):
         if not line:
             return
         self.console_entry.delete(0, "end")
-        self._console_print(f"> {line}")
+        self._console_print(f"> {line}", "cmd")
         if line.split()[0].upper() in WRITE_COMMANDS:
-            self._console_print("blocked: write commands are CLI-only (sbslink ... --allow-write)")
+            self._console_print("blocked: write commands are CLI-only (sbslink … --allow-write)", "err")
             return
         if not self.connected:
-            self._console_print("not connected")
+            self._console_print("not connected", "err")
             return
 
         def done(result, error):
-            self._console_print(f"ERR {error}" if error else f"OK {result}".rstrip())
+            if error:
+                self._console_print(f"ERR {error}", "err")
+            else:
+                self._console_print(f"OK {result}".rstrip())
 
         self.worker.submit(lambda w: w.bridge.command(line), done)
 
@@ -623,13 +898,12 @@ class App(tk.Tk):
     def on_close(self) -> None:
         if self.connected:
             self.disconnect()
-        if self.csv_file:
-            self.csv_file.close()
+        self._stop_recording()
         self.after(200, self._finish_close)  # let the worker send DISARM and close the port
 
     def _finish_close(self) -> None:
         self.closing = True
-        for after_id in (self._pump_id, self._poll_id):
+        for after_id in (self._pump_id, self._poll_id, self._ports_id):
             if after_id:
                 self.after_cancel(after_id)
         self.destroy()
@@ -640,6 +914,7 @@ def main() -> None:
         try:  # own taskbar identity, so Windows shows our icon rather than Python's
             import ctypes
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SBSLink.GUI")
+            ctypes.windll.shcore.SetProcessDpiAwareness(1)  # crisp text on high-DPI screens
         except (AttributeError, OSError):
             pass
     App().mainloop()

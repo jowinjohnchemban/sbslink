@@ -188,13 +188,21 @@ sbslink --chip auto dump
 sbslink gui          # or: sbslink-gui (no console window on Windows)
 ```
 
-- **Live:** voltage, current, charge, temperature, cycles and health
-  (FullChargeCapacity ÷ DesignCapacity) cards; decoded status flags with
-  alarms in red; every register in a table; adjustable poll interval.
+A lightweight dark-themed desktop app (Tkinter only, no extra dependencies)
+in the project's colours.
+
+- **Dashboard:** connects and goes live in one click.
+  - Voltage (with per-cell values), current, charge, temperature, cycle count and health cards.
+  - BatteryStatus flags as labelled chips, with alarms in red.
+  - A hint when the bridge answers but no gauge does.
+  - Every register in a table.
+  - Pause/resume, poll interval, and one-click **Record CSV** to `logs/`.
 - **Chart:** rolling plot of any numeric field.
-- **Record CSV:** one-click logging to `logs/`.
-- **Info:** pack info, chip status and security state; save a JSON dump.
+- **Details:** pack identity, telemetry, chip status and security state (works sealed); save as JSON.
 - **Console:** raw bridge protocol, read-only.
+- Status pill (Offline / Live / No gauge / Error).
+- Ports are re-detected automatically while disconnected.
+- The window fits laptop screens.
 
 The GUI never writes to the gauge. Service operations stay in the CLI, behind
 `--allow-write` and a typed confirmation. On Linux, Tkinter may need the
