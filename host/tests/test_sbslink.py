@@ -3,6 +3,7 @@
 Run from host/:  python -m unittest discover -s tests
 """
 
+import re
 import unittest
 
 from sbslink import sbs
@@ -160,7 +161,8 @@ class BridgeTests(unittest.TestCase):
         from sbslink import __version__, buildinfo
 
         self.assertTrue(buildinfo.commit())
-        self.assertTrue(buildinfo.version_string().startswith(f"{__version__} (build "))
+        self.assertRegex(buildinfo.version_string(), rf"^{re.escape(__version__)}\+[0-9a-z.]+$")
+        self.assertRegex(__version__, r"^\d+\.\d+\.\d+$")   # SemVer MAJOR.MINOR.PATCH
 
     def test_readme_version_badge_matches_package(self):
         from pathlib import Path

@@ -33,7 +33,7 @@ VSVersionInfo(
     StringFileInfo([StringTable('040904B0', [
       StringStruct('CompanyName', 'SBSLink contributors'),
       StringStruct('FileDescription', '{desc}'),
-      StringStruct('FileVersion', '{v} (build {c})'),
+      StringStruct('FileVersion', '{v}+{c}'),
       StringStruct('InternalName', '{name}'),
       StringStruct('LegalCopyright', 'Copyright (c) 2026 SBSLink contributors. MIT License.'),
       StringStruct('OriginalFilename', '{name}.exe'),

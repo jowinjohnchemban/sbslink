@@ -27,9 +27,9 @@ from tkinter import filedialog, messagebox, ttk
 
 from PIL import ImageTk
 
-from . import __version__, charts, demo
+from . import charts, demo
 from . import theme as T
-from .buildinfo import commit
+from .buildinfo import version_string
 from .bridge import BridgeError
 from .chips import FAMILIES, get_family
 from .detect import detect
@@ -458,7 +458,7 @@ class App(tk.Tk):
         for text, color in (("SBS", T.EMERALD), ("Link", T.SKY)):
             tk.Label(title, text=text, background=T.CARD, foreground=color, font=T.font(T.HEADING, "bold"),
                      padx=0, bd=0).pack(side="left")
-        tk.Label(frame, text=f"Version {__version__} · build {commit()}", background=T.CARD,
+        tk.Label(frame, text=f"Version {version_string()}", background=T.CARD,
                  foreground=T.MUTED).pack()
         tk.Label(frame, justify="center", wraplength=380, background=T.CARD, foreground=T.TEXT, text=(
             "Talk to any smart battery's BMS: read, diagnose, log and service SBS gauges "
@@ -757,7 +757,7 @@ class App(tk.Tk):
 
     @staticmethod
     def _idle_info() -> str:
-        return f"v{__version__} · build {commit()} · read-only"
+        return f"v{version_string()} · read-only"
 
     def _catch_up_after_wake(self) -> None:
         """The gauge answers now: fetch what connect couldn't (design capacity, chip family)."""

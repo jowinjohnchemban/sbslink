@@ -31,11 +31,12 @@ def commit() -> str:
             dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"],
                                    cwd=Path(__file__).parent, capture_output=True, text=True, timeout=3,
                                    creationflags=flags).stdout.strip()
-            return sha + ("-dirty" if dirty else "")
+            return sha + (".dirty" if dirty else "")   # SemVer build-metadata identifiers
     except (OSError, subprocess.SubprocessError):
         pass
     return "dev"
 
 
 def version_string() -> str:
-    return f"{__version__} (build {commit()})"
+    """SemVer with build metadata: MAJOR.MINOR.PATCH+<commit>, e.g. 0.3.0+1a2b3c4."""
+    return f"{__version__}+{commit()}"

@@ -1,15 +1,14 @@
 name: Release
 
-# Every push to main publishes a rolling pre-release, "Latest build (<commit>)",
-# tagged `latest`, so the newest firmware and apps are always on the Releases page.
-# Pushing a tag vX.Y.Z (matching sbslink.__version__) publishes a stable release.
-# Run manually (Actions -> Release -> Run workflow) to build artifacts only.
-# Every binary carries its commit id: file names, `sbslink --version`, the GUI's
-# About box, the exe's file details and the firmware's PING reply (FW=...).
+# SemVer releases. Pushing a tag vMAJOR.MINOR.PATCH (matching sbslink.__version__,
+# with a section in CHANGELOG.md) builds the firmware and the standalone PC apps
+# and publishes a GitHub release whose notes come from CHANGELOG.md.
+# Pushes to main build the same files as workflow artifacts (no release),
+# labelled <version>+<commit> (SemVer build metadata). Manual runs do the same.
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
   workflow_dispatch:
 
 permissions:
@@ -26,23 +25,30 @@ jobs:
       sha: ${{ steps.m.outputs.sha }}
       version: ${{ steps.m.outputs.version }}
       label: ${{ steps.m.outputs.label }}
-      stable: ${{ steps.m.outputs.stable }}
+      fw: ${{ steps.m.outputs.fw }}
+      release: ${{ steps.m.outputs.release }}
     steps:
       - uses: actions/checkout@v7
       - id: m
         run: |
           SHA=${GITHUB_SHA::7}
           VER=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' host/sbslink/__init__.py)
+          if ! [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::sbslink.__version__ '$VER' is not SemVer MAJOR.MINOR.PATCH"; exit 1
+          fi
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             if [[ "$GITHUB_REF_NAME" != "v$VER" ]]; then
               echo "::error::tag $GITHUB_REF_NAME does not match sbslink.__version__ ($VER)"; exit 1
             fi
-            LABEL="$GITHUB_REF_NAME"; STABLE=true
+            if ! grep -q "^## \[$VER\]" CHANGELOG.md; then
+              echo "::error::CHANGELOG.md has no '## [$VER]' section"; exit 1
+            fi
+            LABEL="v$VER"; FW="$VER"; RELEASE=true
           else
-            LABEL="$VER-$SHA"; STABLE=false
+            LABEL="$VER+$SHA"; FW="$VER+$SHA"; RELEASE=false
           fi
-          { echo "sha=$SHA"; echo "version=$VER"; echo "label=$LABEL"; echo "stable=$STABLE"; } >> "$GITHUB_OUTPUT"
-          echo "Build label: $LABEL (commit $SHA)"
+          { echo "sha=$SHA"; echo "version=$VER"; echo "label=$LABEL"; echo "fw=$FW"; echo "release=$RELEASE"; } >> "$GITHUB_OUTPUT"
+          echo "Version $VER, files labelled $LABEL, firmware reports FW=$FW"
 
   firmware:
     needs: meta
@@ -50,8 +56,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Stamp build label
-        run: echo "${{ needs.meta.outputs.label }}" > firmware/sbslink-bridge/version.txt
+      - name: Stamp firmware version
+        run: echo "${{ needs.meta.outputs.fw }}" > firmware/sbslink-bridge/version.txt
 
       - name: Build firmware
         uses: espressif/esp-idf-ci-action@v1
@@ -110,12 +116,12 @@ jobs:
           mv dist/sbslink-gui${{ matrix.ext }} out/sbslink-gui-$L-${{ matrix.suffix }}${{ matrix.ext }}
           mv dist/sbslink${{ matrix.ext }} out/sbslink-$L-${{ matrix.suffix }}${{ matrix.ext }}
 
-      - name: Smoke test (CLI runs and reports this commit)
+      - name: Smoke test (runs, reports <version>+<commit>)
         run: |
           cli=$(ls out/sbslink-* | grep -v gui)
           "$cli" chips > /dev/null
           "$cli" --version
-          "$cli" --version | grep -q "build $SBSLINK_COMMIT"
+          "$cli" --version | grep -qx "sbslink ${{ needs.meta.outputs.version }}+$SBSLINK_COMMIT"
 
       - uses: actions/upload-artifact@v7
         with:
@@ -123,16 +129,17 @@ jobs:
           path: host/out/*
 
   release:
-    if: github.event_name == 'push'
+    if: needs.meta.outputs.release == 'true'
     needs: [meta, firmware, apps]
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      VER: ${{ needs.meta.outputs.version }}
       LABEL: ${{ needs.meta.outputs.label }}
-      SHA: ${{ needs.meta.outputs.sha }}
-      STABLE: ${{ needs.meta.outputs.stable }}
     steps:
+      - uses: actions/checkout@v7
+
       - uses: actions/download-artifact@v8
         with:
           path: dist
@@ -141,48 +148,32 @@ jobs:
       - name: Checksums
         run: cd dist && sha256sum * > SHA256SUMS.txt && ls -l
 
-      - name: Release notes
+      - name: Release notes (CHANGELOG.md section + downloads)
         run: |
           {
-            if [ "$STABLE" = true ]; then
-              echo "Stable release **$LABEL** (commit [\`$SHA\`](https://github.com/$GH_REPO/commit/$GITHUB_SHA))."
-            else
-              echo "Development build from \`main\` at commit [\`$SHA\`](https://github.com/$GH_REPO/commit/$GITHUB_SHA)."
-              echo "Replaced on every push; may be unstable. Stable versions are the \`vX.Y.Z\` releases."
-            fi
+            # this version's section: from '## [VER]' to the next '## [' heading or the link references
+            awk -v v="$VER" 'index($0, "## [" v "]") == 1 {on=1; next}
+                             on && (index($0, "## [") == 1 || index($0, "[") == 1 && index($0, "]: ") > 0) {exit}
+                             on' CHANGELOG.md
             echo
-            echo "## PC app (no Python needed)"
+            echo "## Downloads"
             echo
-            echo "| Download | What |"
+            echo "| File | What |"
             echo "|---|---|"
             echo "| \`sbslink-gui-$LABEL-windows-x64.exe\` | Desktop GUI for Windows: double-click to run |"
             echo "| \`sbslink-$LABEL-windows-x64.exe\` | Command-line tool for Windows |"
             echo "| \`sbslink-gui-$LABEL-linux-x64\`, \`sbslink-$LABEL-linux-x64\` | Same for Linux (\`chmod +x\` first; the GUI needs Tk, e.g. \`python3-tk\`) |"
+            echo "| \`sbslink-bridge-$LABEL-esp32-merged.bin\` | ESP32 bridge firmware: flash at offset \`0x0\` |"
+            echo
+            echo "Flash the bridge with \`esptool --chip esp32 --port <PORT> write-flash 0x0 sbslink-bridge-$LABEL-esp32-merged.bin\`"
+            echo "or in Chrome/Edge with https://espressif.github.io/esptool-js/ (address \`0x0\`). Release firmware is"
+            echo "read-only and reports \`FW=$VER\` in its \`PING\` reply."
             echo
             echo "The executables are not code-signed, so Windows SmartScreen may warn on first run"
             echo "(More info -> Run anyway). Verify downloads against \`SHA256SUMS.txt\`."
-            echo
-            echo "## Flash the bridge (ESP32 DevKit)"
-            echo
-            echo "Flash \`sbslink-bridge-$LABEL-esp32-merged.bin\` at offset \`0x0\`:"
-            echo
-            echo '```'
-            echo "pip install esptool"
-            echo "esptool --chip esp32 --port <PORT> write-flash 0x0 sbslink-bridge-$LABEL-esp32-merged.bin"
-            echo '```'
-            echo
-            echo "Or in Chrome/Edge with no install: https://espressif.github.io/esptool-js/ (flash address \`0x0\`)."
-            echo "Release firmware is **read-only** (\`CONFIG_SBSLINK_ENABLE_WRITES=n\`); only documented"
-            echo "ManufacturerAccess read queries are allowed. Its \`PING\` reply ends in \`FW=$LABEL\`."
           } > notes.md
+          cat notes.md
 
       - name: Publish
         run: |
-          if [ "$STABLE" = true ]; then
-            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "SBSLink $LABEL" \
-              --notes-file notes.md --generate-notes
-          else
-            gh release delete latest --cleanup-tag --yes || true
-            gh release create latest dist/* --prerelease --target "$GITHUB_SHA" \
-              --title "Latest build ($SHA)" --notes-file notes.md
-          fi
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "SBSLink $LABEL" --notes-file notes.md
