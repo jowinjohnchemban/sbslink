@@ -55,6 +55,18 @@ else:
     FAMILY, MONO = "DejaVu Sans", "DejaVu Sans Mono"
 
 
+_images: list = []
+
+
+def _box(root, fill: str, edge: str, size: int = 8) -> tk.PhotoImage:
+    """Small solid image with a 1 px edge, for 9-slice image elements (stretched by ttk)."""
+    img = tk.PhotoImage(master=root, width=size, height=size)
+    img.put(fill, to=(0, 0, size, size))
+    for box in ((0, 0, size, 1), (0, size - 1, size, size), (0, 0, 1, size), (size - 1, 0, size, size)):
+        img.put(edge, to=box)
+    return img
+
+
 def font(size: int = 10, weight: str = "normal") -> tuple:
     return (FAMILY, size, weight)
 
@@ -144,7 +156,7 @@ def apply(root: tk.Tk) -> ttk.Style:
     # Tabs: borderless segmented pills; the selected one is tinted sky
     s.configure("TNotebook", background=BG, borderwidth=0, tabmargins=(0, 0, 0, 0),
                 bordercolor=BG, lightcolor=BG, darkcolor=BG)
-    s.configure("TNotebook.Tab", background=BG, foreground=MUTED, padding=(18, 8), borderwidth=0,
+    s.configure("TNotebook.Tab", background=BG, foreground=MUTED, padding=(18, 8), borderwidth=1, relief="flat",
                 font=font(10, "bold"), lightcolor=BG, darkcolor=BG, bordercolor=BG)
     s.map("TNotebook.Tab",
           padding=[("selected", (18, 8))],   # clam shrinks the selected tab; keep every state identical
@@ -156,8 +168,19 @@ def apply(root: tk.Tk) -> ttk.Style:
           bordercolor=[("selected", "focus", TEXT), ("selected", SKY), ("active", CARD_HI)],
           expand=[("selected", (0, 0, 0, 0))])
     s.layout("TNotebook", [("Notebook.client", {"sticky": "nswe"})])
-    # drop the dashed focus ring on tabs
-    s.layout("TNotebook.Tab", [("Notebook.tab", {"sticky": "nswe", "children": [
+    # clam's Notebook.tab draws only top/left/right (a tab normally merges into a bordered pane),
+    # and there is no pane border here, so selected tabs looked open at the bottom. Tabs are drawn
+    # with an image element instead: a closed box (fill + 1 px edge) per state, stretched to size.
+    # This also drops the dashed focus ring; focus shows as a light edge.
+    if "Tab.box" not in s.element_names():
+        boxes = {name: _box(root, fill, edge) for name, (fill, edge) in {
+            "normal": (BG, BG), "hover": (CARD_HI, CARD_HI),
+            "selected": (SEL_BG, SKY), "selected_focus": (SEL_BG, TEXT)}.items()}
+        _images.extend(boxes.values())   # Tk images must stay referenced
+        s.element_create("Tab.box", "image", boxes["normal"],
+                         ("selected", "focus", boxes["selected_focus"]), ("selected", boxes["selected"]),
+                         ("active", boxes["hover"]), border=2, sticky="nswe")
+    s.layout("TNotebook.Tab", [("Tab.box", {"sticky": "nswe", "children": [
         ("Notebook.padding", {"side": "top", "sticky": "nswe", "children": [
             ("Notebook.label", {"side": "top", "sticky": ""})]})]})])
 
