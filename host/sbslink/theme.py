@@ -69,11 +69,7 @@ def apply(root: tk.Tk) -> ttk.Style:
     root.option_add("*TCombobox*Listbox.relief", "flat")
     root.option_add("*TCombobox*Listbox.highlightThickness", 0)
     root.option_add("*TCombobox*Listbox.activeStyle", "none")
-    root.option_add("*Menu.background", CARD)
-    root.option_add("*Menu.foreground", TEXT)
-    root.option_add("*Menu.activeBackground", CARD_HI)
-    root.option_add("*Menu.activeForeground", TEXT)
-    root.option_add("*Menu.relief", "flat")
+    # Menus are left to the platform (standard native menubar look); not themed on purpose.
 
     s = ttk.Style(root)
     s.theme_use("clam")

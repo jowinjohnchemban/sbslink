@@ -244,54 +244,6 @@ class ChartView(tk.Canvas):
                              fill=T.TEXT if color else T.MUTED, font=T.font(9, "bold" if color else "normal"))
 
 
-class PopupMenu(tk.Toplevel):
-    """Flat, fully themed drop-down menu (a borderless toplevel), right-aligned under `anchor`.
-
-    items: (label, command) tuples; None draws a separator. Closes on click, focus loss or Esc.
-    """
-
-    def __init__(self, master, items, anchor):
-        super().__init__(master, background=T.BORDER)
-        self.overrideredirect(True)
-        self.attributes("-topmost", True)
-        body = tk.Frame(self, background=T.CARD_HI, padx=4, pady=4)
-        body.pack(padx=1, pady=1)
-        for item in items:
-            if item is None:
-                tk.Frame(body, background=T.BORDER, height=1).pack(fill="x", pady=4, padx=6)
-                continue
-            label, command = item
-            row = tk.Label(body, text=label, anchor="w", background=T.CARD_HI, foreground=T.TEXT,
-                           font=T.font(10), padx=14, pady=7, cursor="hand2")
-            row.pack(fill="x")
-            row.bind("<Enter>", lambda e, r=row: r.configure(background=T.SEL_BG, foreground=T.SKY))
-            row.bind("<Leave>", lambda e, r=row: r.configure(background=T.CARD_HI, foreground=T.TEXT))
-            row.bind("<ButtonRelease-1>", lambda e, c=command: self._run(c))
-        self.update_idletasks()
-        x = anchor.winfo_rootx() + anchor.winfo_width() - self.winfo_reqwidth()
-        y = anchor.winfo_rooty() + anchor.winfo_height() + 6
-        self.geometry(f"+{max(0, x)}+{y}")
-        self.bind("<Escape>", lambda e: self.close())
-        self.bind("<FocusOut>", lambda e: self.after(80, self._close_if_unfocused))
-        self.focus_force()
-
-    def _close_if_unfocused(self) -> None:
-        if not self.winfo_exists():
-            return
-        focus = self.focus_get()
-        if focus is None or not str(focus).startswith(str(self)):
-            self.close()
-
-    def _run(self, command) -> None:
-        self.close()
-        command()
-
-    def close(self) -> None:
-        if self.winfo_exists():
-            self.master._menu_closed_at = time.monotonic()
-            self.destroy()
-
-
 def _port_name(p) -> str:
     """Short adapter name for the port list: 'CP210x', not 'Silicon Labs CP210x USB to UART Bridge (COM3)'."""
     if p.vid in KNOWN_USB_VIDS:
@@ -408,26 +360,36 @@ class App(tk.Tk):
         except (tk.TclError, OSError):
             pass  # cosmetic only
 
-    def _menu_items(self) -> list:
-        """Header ⋯ menu. Drawn by the app (PopupMenu), not a native menubar: Windows
-        draws native menus with its own light frame that can't be themed."""
-        return [
-            ("Open logs folder", self.open_logs),
-            None,
-            ("Wiring guide", lambda: webbrowser.open(DOCS_URL + "/wiring.md")),
-            ("Supported chips", lambda: webbrowser.open(DOCS_URL + "/gauges/README.md")),
-            ("Report an issue", lambda: webbrowser.open(REPO_URL + "/issues/new/choose")),
-            None,
-            ("About SBSLink", self.show_about),
-        ]
+    def _menus(self) -> dict:
+        """Standard File / Help menubar contents."""
+        return {
+            "File": [
+                ("Open logs folder", self.open_logs),
+                None,
+                ("Exit", self.on_close, "Alt+F4"),
+            ],
+            "Help": [
+                ("Wiring guide", lambda: webbrowser.open(DOCS_URL + "/wiring.md")),
+                ("Supported chips", lambda: webbrowser.open(DOCS_URL + "/gauges/README.md")),
+                ("Report an issue", lambda: webbrowser.open(REPO_URL + "/issues/new/choose")),
+                None,
+                ("About SBSLink", self.show_about, "F1"),
+            ],
+        }
 
-    def toggle_menu(self) -> None:
-        if self._menu and self._menu.winfo_exists():
-            self._menu.close()
-            return
-        if time.monotonic() - getattr(self, "_menu_closed_at", 0) < 0.3:
-            return  # this click is what closed it (focus moved to the button)
-        self._menu = PopupMenu(self, self._menu_items(), anchor=self.menu_btn)
+    def _build_menubar(self) -> None:
+        """Native menubar (the platform's standard look; Alt+F / Alt+H via underlines)."""
+        bar = tk.Menu(self, tearoff=False)
+        for name, items in self._menus().items():
+            menu = tk.Menu(bar, tearoff=False)
+            for item in items:
+                if item is None:
+                    menu.add_separator()
+                else:
+                    label, command, shortcut = (*item, "")[:3]
+                    menu.add_command(label=label, command=command, accelerator=shortcut)
+            bar.add_cascade(label=name, menu=menu, underline=0)
+        self.config(menu=bar)
 
     def open_logs(self) -> None:
         LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -469,8 +431,8 @@ class App(tk.Tk):
 
     # -- layout -----------------------------------------------------------
     def _build_ui(self) -> None:
-        self._menu = None
         self.bind_all("<F1>", lambda e: self.show_about())
+        self._build_menubar()
         self._build_header()
         self._build_statusbar()
         self.tabs = ttk.Notebook(self)
@@ -494,8 +456,6 @@ class App(tk.Tk):
                      padx=0, bd=0).pack(side="left")
 
         self.pill = tk.Label(bar, font=T.font(9, "bold"), padx=12, pady=4, width=13)  # fixed: no header shift
-        self.menu_btn = ttk.Button(bar, text="☰", width=3, style="Icon.TButton", command=self.toggle_menu)
-        self.menu_btn.pack(side="right", padx=(10, 0))
         self.pill.pack(side="right")
         self.connect_btn = ttk.Button(bar, text="Connect", style="Accent.TButton", command=self.toggle_connect)
         self.connect_btn.pack(side="right", padx=(0, 14))
