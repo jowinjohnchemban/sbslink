@@ -156,6 +156,23 @@ class BridgeTests(unittest.TestCase):
         finally:
             ti_common.KEY_RETRY_DELAY_S = saved
 
+    def test_build_info(self):
+        from sbslink import __version__, buildinfo
+
+        self.assertTrue(buildinfo.commit())
+        self.assertTrue(buildinfo.version_string().startswith(f"{__version__} (build "))
+
+    def test_readme_version_badge_matches_package(self):
+        from pathlib import Path
+
+        from sbslink import __version__
+
+        readme = Path(__file__).resolve().parents[2] / "README.md"
+        if not readme.exists():
+            self.skipTest("README.md not present (sdist/installed run)")
+        self.assertIn(f"badge/version-{__version__}-", readme.read_text(encoding="utf-8"),
+                      "update the README version badge when bumping sbslink.__version__")
+
     def test_chart_ticks(self):
         from sbslink import charts
 

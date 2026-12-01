@@ -7,11 +7,18 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/jowinjohnchemban/sbslink/actions/workflows/ci.yml"><img src="https://github.com/jowinjohnchemban/sbslink/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://github.com/jowinjohnchemban/sbslink/releases"><img src="https://img.shields.io/github/v/release/jowinjohnchemban/sbslink?include_prereleases" alt="Release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
-  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-informational" alt="Platform: Windows | Linux">
-  <img src="https://img.shields.io/badge/ESP--IDF-6.1-red" alt="ESP-IDF 6.1">
+  <a href="https://github.com/jowinjohnchemban/sbslink/actions/workflows/ci.yml"><img src="https://github.com/jowinjohnchemban/sbslink/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
+  <a href="https://github.com/jowinjohnchemban/sbslink/releases"><img src="https://img.shields.io/badge/version-0.1.0-38BDF8?style=flat&labelColor=0F172A" alt="Version 0.1.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-34D399?style=flat&labelColor=0F172A" alt="License: MIT"></a>
+  <br>
+  <img src="https://img.shields.io/badge/python-3.10%2B-38BDF8?style=flat&labelColor=0F172A&logo=python&logoColor=white" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-38BDF8?style=flat&labelColor=0F172A" alt="Platform: Windows | Linux">
+  <img src="https://img.shields.io/badge/firmware-ESP32%20%C2%B7%20ESP--IDF%206.1-FBBF24?style=flat&labelColor=0F172A&logo=espressif&logoColor=white" alt="Firmware: ESP32, ESP-IDF 6.1">
+  <img src="https://img.shields.io/badge/protocol-SMBus%20%C2%B7%20SBS%201.1-34D399?style=flat&labelColor=0F172A" alt="Protocol: SMBus, SBS 1.1">
+  <!-- Static badges render while the repo is private. The version badge is checked against
+       sbslink.__version__ by host/tests. Once public, the version badge can become
+       https://img.shields.io/github/v/release/jowinjohnchemban/sbslink -->
+
 </p>
 
 Open, generic tooling for **Smart Battery System (SBS)** battery packs:
@@ -99,7 +106,9 @@ pull-ups, safety checklist, LED codes and troubleshooting are in
 
 **Easiest: prebuilt firmware.** Download `sbslink-bridge-<version>-esp32-merged.bin`
 from [Releases](https://github.com/jowinjohnchemban/sbslink/releases) and
-flash it at offset `0x0`:
+flash it at offset `0x0`. Stable versions are the `vX.Y.Z` releases. **Latest
+build** is a pre-release rebuilt on every push to `main`. Its files are labelled
+with the commit id, e.g. `0.1.0-1a2b3c4`.
 
 ```
 pip install esptool
