@@ -1,0 +1,63 @@
+{
+    // IDF_PATH / IDF_TOOLS_PATH: set them in your environment, or edit the
+    // defaults below to match your ESP-IDF install.
+    "version": "2.0.0",
+    "options": {
+        "env": {
+            "IDF_PATH": "${env:IDF_PATH}",
+            "IDF_TOOLS_PATH": "${env:IDF_TOOLS_PATH}"
+        }
+    },
+    "windows": {
+        "options": {
+            "shell": { "executable": "powershell.exe", "args": ["-NoProfile", "-Command"] }
+        }
+    },
+    "tasks": [
+        {
+            "label": "bridge: build",
+            "type": "shell",
+            "command": ". $env:IDF_PATH/export.ps1 *> $null; idf.py build",
+            "linux": { "command": ". $IDF_PATH/export.sh >/dev/null && idf.py build" },
+            "options": { "cwd": "${workspaceFolder}/firmware/sbslink-bridge" },
+            "group": "build",
+            "problemMatcher": ["$gcc"]
+        },
+        {
+            "label": "bridge: flash",
+            "type": "shell",
+            "command": ". $env:IDF_PATH/export.ps1 *> $null; idf.py -p ${input:port} flash",
+            "linux": { "command": ". $IDF_PATH/export.sh >/dev/null && idf.py -p ${input:port} flash" },
+            "options": { "cwd": "${workspaceFolder}/firmware/sbslink-bridge" },
+            "problemMatcher": []
+        },
+        {
+            "label": "sbslink: status",
+            "type": "shell",
+            "command": "${workspaceFolder}/host/.venv/Scripts/sbslink status",
+            "linux": { "command": "${workspaceFolder}/host/.venv/bin/sbslink status" },
+            "options": { "cwd": "${workspaceFolder}" },
+            "problemMatcher": []
+        },
+        {
+            "label": "sbslink: dump",
+            "type": "shell",
+            "command": "${workspaceFolder}/host/.venv/Scripts/sbslink dump",
+            "linux": { "command": "${workspaceFolder}/host/.venv/bin/sbslink dump" },
+            "options": { "cwd": "${workspaceFolder}" },
+            "problemMatcher": []
+        },
+        {
+            "label": "sbslink: log",
+            "type": "shell",
+            "command": "${workspaceFolder}/host/.venv/Scripts/sbslink log --interval 2",
+            "linux": { "command": "${workspaceFolder}/host/.venv/bin/sbslink log --interval 2" },
+            "options": { "cwd": "${workspaceFolder}" },
+            "isBackground": false,
+            "problemMatcher": []
+        }
+    ],
+    "inputs": [
+        { "id": "port", "type": "promptString", "description": "Serial port", "default": "COM3" }
+    ]
+}
