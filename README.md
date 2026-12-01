@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/jowinjohnchemban/sbslink/actions/workflows/ci.yml"><img src="https://github.com/jowinjohnchemban/sbslink/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
-  <a href="https://github.com/jowinjohnchemban/sbslink/releases"><img src="https://img.shields.io/badge/version-0.2.0-38BDF8?style=flat&labelColor=0F172A" alt="Version 0.2.0"></a>
+  <a href="https://github.com/jowinjohnchemban/sbslink/releases"><img src="https://img.shields.io/badge/version-0.3.0-38BDF8?style=flat&labelColor=0F172A" alt="Version 0.3.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-34D399?style=flat&labelColor=0F172A" alt="License: MIT"></a>
   <br>
   <img src="https://img.shields.io/badge/python-3.10%2B-38BDF8?style=flat&labelColor=0F172A&logo=python&logoColor=white" alt="Python 3.10+">
@@ -36,7 +36,7 @@ PC: sbslink (Python)  ⇄  USB serial  ⇄  ESP32: sbslink-bridge  ⇄  SMBus  �
   permanent-failure status (even on sealed packs), seal state and gated
   service operations. Currently TI bq20z/bq3050, bq30z and bq40z50/bq4050
   ([docs/gauges/](docs/gauges/README.md)); more families plug in.
-- **Auto-detects the chip family** (`sbslink detect`, `--chip auto`).
+- **Auto-detects the chip family** by default (`--chip auto`; `sbslink detect --query` shows the evidence).
 - **The bridge firmware is dumb on purpose.** It only moves raw SMBus
   transactions; decoding, logging and analysis run on the PC, so you iterate
   in Python without re-flashing.
@@ -106,10 +106,13 @@ pull-ups, safety checklist, LED codes and troubleshooting are in
 ### 1. Flash the bridge (once)
 
 **Easiest: prebuilt firmware.** Download `sbslink-bridge-<version>-esp32-merged.bin`
-from [Releases](https://github.com/jowinjohnchemban/sbslink/releases) and
-flash it at offset `0x0`. Stable versions are the `vX.Y.Z` releases. **Latest
-build** is a pre-release rebuilt on every push to `main`. Its files are labelled
-with the commit id, e.g. `0.1.0-1a2b3c4`.
+from the latest [release](https://github.com/jowinjohnchemban/sbslink/releases/latest)
+and flash it at offset `0x0`.
+
+Releases follow [Semantic Versioning](https://semver.org) (`vMAJOR.MINOR.PATCH`); see
+[CHANGELOG.md](CHANGELOG.md). Builds of unreleased `main` commits are available as
+artifacts of the [Release workflow](https://github.com/jowinjohnchemban/sbslink/actions/workflows/release.yml),
+labelled `<version>+<commit>`.
 
 ```
 pip install esptool
@@ -181,7 +184,7 @@ Global options:
 
 | Option | Meaning |
 |---|---|
-| `--chip <family>` | Chip family, or `auto` to detect (`$SBSLINK_CHIP`; default `sbs`, which sends no ManufacturerAccess queries) |
+| `--chip <family>` | Chip family, or `auto` to detect it (`$SBSLINK_CHIP`; default `auto`). `sbs` reads standard commands only and sends no ManufacturerAccess queries |
 | `--port <port>` | Serial port (`$SBSLINK_PORT`; default auto-detect) |
 | `--addr <hex>` | Gauge address, `0B` or `0x0B` (default `0B`) |
 | `--trace <file>` | Record every bridge line, with timestamps |
@@ -195,7 +198,7 @@ Environment variables: `SBSLINK_PORT`, `SBSLINK_CHIP` (as above),
 Example: detect the chip and dump everything readable:
 
 ```
-sbslink --chip auto dump
+sbslink dump
 ```
 
 ### GUI
