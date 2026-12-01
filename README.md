@@ -1,5 +1,8 @@
 # SBSLink
 
+[![CI](https://github.com/jowinjohnchemban/sbslink/actions/workflows/ci.yml/badge.svg)](https://github.com/jowinjohnchemban/sbslink/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Open, generic tooling for **Smart Battery System (SBS)** battery packs:
 laptop, power-tool, e-bike and other smart BMS gauges. Read, diagnose, log
 and service them from Windows or Linux, using a cheap ESP32 as the USB↔SMBus
@@ -79,7 +82,22 @@ pull-ups, safety checklist, LED codes and troubleshooting are in
 
 ### 1. Flash the bridge (once)
 
-Needs ESP-IDF 6.1. From an ESP-IDF terminal (`export.ps1` / `. export.sh`):
+**Easiest: prebuilt firmware.** Download `sbslink-bridge-<version>-esp32-merged.bin`
+from [Releases](https://github.com/jowinjohnchemban/sbslink/releases) and
+flash it at offset `0x0`:
+
+```
+pip install esptool
+esptool --chip esp32 --port <PORT> write-flash 0x0 sbslink-bridge-<version>-esp32-merged.bin
+```
+
+Or, in Chrome or Edge without installing anything, use
+[esptool-js](https://espressif.github.io/esptool-js/): connect, set the flash
+address to `0x0`, select the `.bin`, then Program. Release builds are read-only
+(writes disabled).
+
+**From source** (ESP-IDF 6.1; needed to change pins or enable writes). From an
+ESP-IDF terminal (`export.ps1` / `. export.sh`):
 
 ```
 cd firmware/sbslink-bridge
@@ -88,8 +106,8 @@ idf.py build
 idf.py -p <PORT> flash
 ```
 
-Pins (default SDA=GPIO21, SCL=GPIO22), bus speed and the write option are in
-`idf.py menuconfig → SBSLink bridge`.
+Pins (default SDA=GPIO21, SCL=GPIO22), bus speed, the status LED and the write
+option are in `idf.py menuconfig → SBSLink bridge`.
 
 ### 2. Install the host tool
 
@@ -163,7 +181,8 @@ On Linux, add yourself to the `dialout` (or `uucp`) group for serial access.
 - GUI: offline viewer for `log` CSVs, health report, gated service operations
 - Calibration helpers
 
-Contributions are welcome. New chip families must cite the datasheet or TRM
+Contributions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). Pack
+reports from real hardware are especially valuable. New chip families must cite the datasheet or TRM
 for every command code they use ([how to add one](docs/gauges/README.md#adding-a-chip-family)).
 
 ## License

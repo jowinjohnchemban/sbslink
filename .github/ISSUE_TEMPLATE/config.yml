@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Wiring and safety guide
+    url: https://github.com/jowinjohnchemban/sbslink/blob/main/docs/wiring.md
+    about: Read this before connecting a pack.

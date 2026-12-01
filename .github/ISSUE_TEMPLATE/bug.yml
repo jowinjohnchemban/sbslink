@@ -1,0 +1,24 @@
+name: Bug
+description: Something in sbslink or the bridge firmware doesn't work as documented
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Commands run. Add `--trace logs/trace.txt` and attach the trace if it's bus-related.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Bridge version (`sbslink ping`), sbslink commit, OS, Python version
+    validations:
+      required: true

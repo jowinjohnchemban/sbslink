@@ -1,0 +1,38 @@
+name: New chip family
+description: Propose support for a gauge chip family
+title: "[chip] <vendor> <part>"
+labels: ["chip-family"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Every command code, bit and DataFlash offset must cite a datasheet or
+        technical reference. Don't post unseal keys or key lists.
+  - type: input
+    id: parts
+    attributes:
+      label: Parts covered
+      description: e.g. bq40z80, RAJ240xxx
+    validations:
+      required: true
+  - type: textarea
+    id: sources
+    attributes:
+      label: Documentation
+      description: Document titles, numbers, revisions and links (vendor sources preferred)
+    validations:
+      required: true
+  - type: textarea
+    id: facts
+    attributes:
+      label: Key facts with citations
+      description: Security state register and bits, seal/unseal method, status registers, DeviceType query and reply channel, cell voltages
+      placeholder: "OperationStatus 0x54 bits 9:8 = SEC (TRM 12.3.4) ..."
+    validations:
+      required: true
+  - type: checkboxes
+    id: hardware
+    attributes:
+      label: Hardware
+      options:
+        - label: I have a pack with this chip and can test

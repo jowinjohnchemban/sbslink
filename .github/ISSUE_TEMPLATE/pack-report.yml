@@ -1,0 +1,46 @@
+name: Pack report
+description: Report results from a real battery pack (works or not)
+title: "[pack] <brand> <model>"
+labels: ["pack-report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks! Pack reports build the tested-packs list.
+        **Remove serial numbers** and anything identifying before posting.
+  - type: input
+    id: pack
+    attributes:
+      label: Pack
+      description: Brand, model / part number, cell configuration (e.g. Dell GK5KY, 3S)
+    validations:
+      required: true
+  - type: input
+    id: gauge
+    attributes:
+      label: Gauge IC marking
+      description: As printed on the chip, if visible (e.g. BQ40Z50, BQ30472). "unknown" is fine.
+  - type: textarea
+    id: detect
+    attributes:
+      label: sbslink detect --query
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: dump
+    attributes:
+      label: sbslink --chip auto dump
+      description: Paste the console output or attach the JSON (serial numbers removed)
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: What works / what doesn't
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Bridge version (from `sbslink ping`), sbslink commit, OS
