@@ -1,14 +1,15 @@
-# TI bq30z / bq40z family (`--chip ti-bq30z`)
+# TI bq30z family (`--chip ti-bq30z`)
 
-Covers TI's SHA-1-authenticated gauges such as the bq30z50/55, the bq40z50 and
-OEM variants built on them (e.g. the BQ30472 in Dell packs, for which TI
-publishes no manual).
+Covers the bq30z50/55 and OEM variants built on them, such as the BQ30472 in
+Dell packs (TI publishes no manual for it). Unlike the bq20z and bq40z
+families, the bq30z **unseals with a SHA-1 challenge/response**, not two key
+words.
 
 Source: **bq30z50-R1 / bq30z55-R1 Technical Reference (SLUU852A)**; see
 [../reference/](../reference/README.md). "TRM x.y" means a section of that
-manual. Command codes are shared across the family, but **DataFlash offsets
-are firmware-specific**: the layout below is verified for bq30z50/55 only.
-Treat every state-changing operation as unverified until proven on your part.
+manual. **DataFlash offsets are firmware-specific**: the layout below is
+verified for bq30z50/55 only. Treat every state-changing operation as
+unverified until proven on your part.
 
 ## Family-specific registers
 
@@ -26,7 +27,12 @@ Standard commands are in [sbs.md](sbs.md). This family adds:
 | `0x56` | GaugingStatus | N/A | 11.42 |
 | `0x57` | ManufacturingStatus | N/A | 11.43 |
 
-A NACK on `0x50`–`0x57` is the expected result on a sealed pack.
+A NACK on `0x50`–`0x57` is the expected result on a sealed pack. The same
+status is available **while sealed** through ManufacturerAccess queries
+`0x0050`–`0x0057` (TRM 11.1.36–11.1.43): write the subcommand to `0x00`, read
+ManufacturerData `0x23`. `sbslink dump` does this automatically (section
+`mac_status`). DeviceType is MAC `0x0001` (TRM 11.1.2); the value is not
+stated in the TRM.
 
 ManufactureDate note: the TRM prints the formula as `(Year−1980)·256`. That is
 a typo; the SBS spec and the bit layout give `·512`.
@@ -69,7 +75,7 @@ address 695 → **row 21, bytes 23–24**. Verified for bq30z50/55 only; the
 
 | Claim | Verdict |
 |---|---|
-| Unseal = write `0x0414` then `0x3672` to `0x00` | Wrong for this family (SHA-1 challenge); that is the older bq20z/bq27 style |
+| Unseal = write two key words to `0x00` | Wrong for this family (SHA-1 challenge); two-word unseal is the bq20z and bq40z style |
 | Seal state = BatteryStatus bit 13 | Wrong (bit 13 reserved) |
 | Reset cycles = write `0x0000` to `0x17` | Wrong (`0x17` read-only; value in DataFlash) |
 | Reseal = `0x0020` | Wrong (`0x0030`) |

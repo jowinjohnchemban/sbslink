@@ -56,8 +56,10 @@ rejects out-of-range raw values.
   **Terminate Discharge Alarm (bit 11) is set at 98 % SOC**, which is not a
   normal low-charge condition. It suggests the gauge is blocking discharge,
   possibly from a safety or permanent-failure condition or an OEM end-of-life
-  policy. SafetyStatus / PFStatus (`0x51`/`0x53`) would show why, but are
-  unreadable while sealed.
+  policy. SafetyStatus / PFStatus would show why. They NACK as direct SBS
+  reads (`0x51`/`0x53`) while sealed, but the bq30z manual documents them as
+  ManufacturerAccess queries (`0x0051`/`0x0053`, TRM 11.1.37/11.1.39) that do
+  work sealed. `sbslink --chip auto dump` reads them (`mac_status` section).
 - FCC 2697 mAh is only meaningful relative to DesignCapacity (`0x18`), which
   had not been read yet. `sbslink --chip ti-bq30z dump` now includes it.
 - Cell-level voltages (`0x3C`–`0x3F`) had not been read. Now included.
@@ -67,7 +69,7 @@ rejects out-of-range raw values.
 
 1. Confirm the gauge marking on the PCB really is BQ30472.
 2. DesignCapacity, manufacture date, cell voltages: run `sbslink --chip ti-bq30z dump`.
-3. Why TDA is set at high SOC.
+3. Why TDA is set at high SOC: run `sbslink --chip auto dump` and decode `safety_status` / `pf_status`.
 4. Exact Dell end-of-life message (BIOS / OS) and Dell built-in diagnostics result.
 5. Unseal key: pack-specific; only from Dell or an authorized service source.
 

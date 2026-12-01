@@ -12,9 +12,10 @@ PC: sbslink (Python)  ⇄  USB serial  ⇄  ESP32: sbslink-bridge  ⇄  SMBus  �
 - **Works with any SBS gauge.** The standard Smart Battery commands (voltage,
   current, capacity, cycle count, status flags…) are built in.
 - **Chip families add the vendor extras**: cell voltages, safety and
-  permanent-failure status, seal state and gated service operations.
-  Currently TI bq30z/bq40z ([docs/gauges/](docs/gauges/README.md)); more
-  families can be added as plug-ins.
+  permanent-failure status (even on sealed packs), seal state and gated
+  service operations. Currently TI bq20z/bq3050, bq30z and bq40z50/bq4050
+  ([docs/gauges/](docs/gauges/README.md)); more families plug in.
+- **Auto-detects the chip family** (`sbslink detect`, `--chip auto`).
 - **The bridge firmware is dumb on purpose.** It only moves raw SMBus
   transactions; decoding, logging and analysis run on the PC, so you iterate
   in Python without re-flashing.
@@ -28,7 +29,10 @@ PC: sbslink (Python)  ⇄  USB serial  ⇄  ESP32: sbslink-bridge  ⇄  SMBus  �
 - Lithium-ion packs can catch fire. Never connect PACK+ to the ESP32, never
   short pack terminals, and read [docs/wiring.md](docs/wiring.md) first.
 - **Read-only by default.** Writes need a firmware build option, a runtime
-  `ARM`, the `--allow-write` flag and a typed confirmation.
+  `ARM`, the `--allow-write` flag and a typed confirmation. The only thing the
+  bridge writes without these is an allowlisted set of documented
+  ManufacturerAccess *read queries* (chip ID, status). Seal, FET and reset
+  codes are refused ([details](docs/bridge-protocol.md)).
 - No unlock keys are included and the tool does not guess or brute-force
   them. Unsealing needs the pack's own key from its manufacturer or an
   authorized service source.
@@ -106,6 +110,7 @@ with `--port COM3`, `--port /dev/ttyUSB0` or `$SBSLINK_PORT`.
 | `sbslink ports` | List serial ports |
 | `sbslink chips` | List supported chip families and their service operations |
 | `sbslink ping` / `scan` | Check the bridge, list bus addresses |
+| `sbslink detect [--query]` | Identify the chip family |
 | `sbslink status` | Read telemetry once |
 | `sbslink dump` | Read everything readable → `logs/dump-*.json` |
 | `sbslink log --interval 2` | Telemetry → `logs/telemetry-*.csv` |
@@ -117,15 +122,15 @@ Global options:
 
 | Option | Meaning |
 |---|---|
-| `--chip <family>` | Add a chip family's registers and operations (`$SBSLINK_CHIP`; default `sbs`) |
+| `--chip <family>` | Chip family, or `auto` to detect (`$SBSLINK_CHIP`; default `sbs`) |
 | `--port <port>` | Serial port (`$SBSLINK_PORT`; default auto-detect) |
 | `--addr <hex>` | Gauge address (default `0B`) |
 | `--trace <file>` | Record every bus transaction |
 
-Example for a TI bq30z/bq40z pack:
+Example: detect the chip and dump everything readable:
 
 ```
-sbslink --chip ti-bq30z dump
+sbslink --chip auto dump
 ```
 
 ### GUI
@@ -150,9 +155,10 @@ On Linux, add yourself to the `dialout` (or `uucp`) group for serial access.
 
 ## Roadmap
 
-- More chip families (TI bq20z/bq28z, bq40z DataFlash layouts, other vendors)
+- More chip families (bq40z80, Renesas RAJ240, Sinowealth SH366) as public documentation allows
+- DataFlash read/write for the bq20z and bq40z families
 - Full DataFlash backup and restore with verification
-- Decoded SafetyStatus / PFStatus with explanations of each flag
+- Decoded SafetyStatus / PFStatus bits with explanations (raw values are already read, even sealed)
 - Health report: capacity fade, cell imbalance, temperature history
 - GUI: offline viewer for `log` CSVs, health report, gated service operations
 - Calibration helpers
