@@ -10,9 +10,9 @@ sbslink ports                  # find the bridge
 sbslink ping                   # check it answers
 sbslink scan                   # list bus addresses (gauge: 0x0B)
 sbslink wait                   # wait until the gauge answers (wiring / waking a pack)
-sbslink --chip auto detect     # identify the chip family
+sbslink detect --query         # identify the chip family
 sbslink status                 # one telemetry read
-sbslink --chip auto dump       # everything readable -> logs/dump-*.json
+sbslink dump                   # everything readable -> logs/dump-*.json
 sbslink log --count 60         # telemetry -> logs/telemetry-*.csv
 sbslink read 17                # any word (or --block) command
 sbslink shell                  # raw bridge protocol

@@ -25,6 +25,8 @@ from .detect import Detection, detect
 from .readout import KNOWN_USB_VIDS, csv_columns, dump, list_ports, read_all, sample, telemetry_regs
 
 LOG_DIR = Path(os.environ.get("SBSLINK_LOG_DIR", "logs"))
+# Commands whose output depends on the chip family; only these run auto-detection.
+CHIP_COMMANDS = {"status", "dump", "log", "service"}
 
 
 def stamp() -> str:
@@ -284,8 +286,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--addr", type=_hex(0x7F, "address"), default=0x0B,
                    help="gauge 7-bit address, hex (default 0B)")
     p.add_argument("--trace", help="append every bridge line to this file")
-    p.add_argument("--chip", default=os.environ.get("SBSLINK_CHIP", "sbs"),
-                   help="chip family or 'auto' (default: $SBSLINK_CHIP or 'sbs'); list with 'sbslink chips'")
+    p.add_argument("--chip", default=os.environ.get("SBSLINK_CHIP", "auto"),
+                   help="chip family, or 'auto' to detect it (default: $SBSLINK_CHIP or 'auto'; "
+                        "use 'sbs' for standard commands only, with no ManufacturerAccess queries). "
+                        "List with 'sbslink chips'")
     sub = p.add_subparsers(dest="command", required=True)
 
     sub.add_parser("ports", help="list serial ports (no bridge needed)")
@@ -366,7 +370,7 @@ def main(argv: list[str] | None = None) -> None:
         with open_bridge(port, a.baud, trace=trace) as b:
             if a.addr != 0x0B:
                 b.set_address(a.addr)
-            if auto and a.command not in ("detect", "wait"):
+            if auto and a.command in CHIP_COMMANDS:
                 d = detect(b, query=True)
                 if d.family and d.confidence in ("medium", "high"):
                     a.chip = FAMILIES[d.family]

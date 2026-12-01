@@ -8,7 +8,7 @@ SBSLink has two layers:
 2. **Chip families**: vendor-specific extras such as cell voltages, safety and
    permanent-failure status (also while sealed, through ManufacturerAccess
    queries), security state and gated service operations. Select one with
-   `--chip` or `SBSLINK_CHIP`, or let SBSLink detect it (`--chip auto`).
+   `--chip` or `SBSLINK_CHIP`, or let SBSLink detect it (`--chip auto`, the default).
 
 ```
 sbslink chips                          # list families
@@ -32,7 +32,7 @@ Sinowealth SH366xxx, O2Micro OZ-series. See [../reference/](../reference/README.
 ```
 sbslink detect            # passive: reads only
 sbslink detect --query    # + documented DeviceType query
-sbslink --chip auto dump  # detect, then use the result
+sbslink dump             # detects the family (default --chip auto), then uses it
 ```
 
 The GUI defaults to `auto`.
@@ -41,7 +41,7 @@ The GUI defaults to `auto`.
    OperationStatus `0x54`. A 4-byte block suggests bq30z/bq40z (unsealed); a
    word suggests bq20z/bq3050. Sealed TI gauges and non-TI gauges NACK here,
    so the passive stage is often inconclusive.
-2. **Query (`--query`, or `--chip auto`):** sends the ManufacturerAccess
+2. **Query (`--query`, or `--chip auto`, the default):** sends the ManufacturerAccess
    DeviceType query (`0x0001`, documented as read-only in every TI manual
    above), then checks *which channel* answers:
 

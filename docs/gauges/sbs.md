@@ -1,7 +1,7 @@
 # Standard SBS commands
 
 Smart Battery Data Specification v1.1. Supported by every SBS gauge and
-readable without unsealing. These are what `--chip sbs` (the default) reads.
+readable without unsealing. These are what `--chip sbs` reads, and what every family builds on (the default is `--chip auto`).
 
 ## SMBus framing
 

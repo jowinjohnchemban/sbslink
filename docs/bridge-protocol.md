@@ -54,7 +54,7 @@ manuals document as read-only:
 
 Everything else (seal `0020`/`0030`, FET toggles, resets, DataFlash access)
 still needs `WW` with the write gates below. The host sends `MQ` only for TI
-chip families, or during `detect --query` / `--chip auto`.
+chip families, or during `detect --query` and chip auto-detection (the default, `--chip auto`).
 
 ## Write safety
 
