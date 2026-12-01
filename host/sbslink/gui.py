@@ -996,8 +996,8 @@ class App(tk.Tk):
         self._poll_id = self.after(interval_ms, self._poll)
 
     def _on_sample(self, results: dict | None, error) -> None:
-        if not self.connected:
-            return
+        if not self.connected or not self.polling:
+            return   # a read that was in flight when the user paused or disconnected: drop it
         if error or results is None:
             self._set_pill("error")
             self._status(read_error_text(error))
