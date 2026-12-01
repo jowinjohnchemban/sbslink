@@ -13,10 +13,12 @@ import csv
 import json
 import os
 import queue
+import re
 import sys
 import threading
 import time
 import tkinter as tk
+import types
 import webbrowser
 from collections import deque
 from datetime import datetime
@@ -43,6 +45,8 @@ CHART_POINTS = 3600   # one hour at 1 s polling
 CHART_VIEWS = ("Power", "Cells", "Charge", "Temperature")
 CHART_WINDOWS = {"1 min": 60, "5 min": 300, "15 min": 900, "All": None}
 SPARK_POINTS = 60
+PAUSE_TEXT, RESUME_TEXT = "‖  Pause", "▶  Resume"
+CONSOLE_HINT = "Type a bridge command, e.g. RW 09 or SCAN, then Enter"
 PORT_REFRESH_MS = 2000
 
 ALARM_FLAGS = {"OCA", "TCA", "OTA", "TDA", "RCA", "RTA"}
@@ -158,9 +162,18 @@ class ChartView(tk.Canvas):
         self.layout: charts.Layout | None = None
         self._photos: list = []
         self._after = None
+        self._pointer: tuple[int, int] | None = None   # last hover position, kept across live re-renders
         self.bind("<Configure>", lambda e: self.schedule())
-        self.bind("<Motion>", self._hover)
-        self.bind("<Leave>", lambda e: self.delete("hover"))
+        self.bind("<Motion>", self._on_motion)
+        self.bind("<Leave>", self._on_leave)
+
+    def _on_motion(self, event) -> None:
+        self._pointer = (event.x, event.y)
+        self._hover(event)
+
+    def _on_leave(self, event) -> None:
+        self._pointer = None
+        self.delete("hover")
 
     def schedule(self, delay: int = 60) -> None:
         if self._after:
@@ -185,6 +198,9 @@ class ChartView(tk.Canvas):
         else:
             img, self.layout = charts.line_chart(w, h, **kw)
             self._place(img, 0)
+        if self._pointer:  # live update: keep the tooltip where the pointer is instead of flickering
+            x, y = self._pointer
+            self._hover(types.SimpleNamespace(x=x, y=y))
 
     def _place(self, img, x: int) -> None:
         photo = ImageTk.PhotoImage(img)
@@ -288,15 +304,38 @@ def _section(master, text: str, bg: str = T.BG) -> tk.Label:
     return tk.Label(master, text=text.upper(), background=bg, foreground=T.MUTED, font=T.font(8, "bold"))
 
 
-def _make_tree(master) -> ttk.Treeview:
+def split_value(name: str, r: dict) -> tuple[str, str]:
+    """Readout text -> (display value, raw). '32.1 C (raw 0x0BEA)' -> ('32.1 °C', '0x0BEA')."""
+    if "error" in r:
+        return "not readable (" + r["error"].split()[0] + ")", ""
+    text = r.get("text", "")
+    m = re.search(r"\s*\(raw (0x[0-9A-Fa-f]+)\)", text)
+    raw = m.group(1) if m else ""
+    value = re.sub(r"\s+", " ", text[:m.start()] + text[m.end():] if m else text).strip()
+    if len(value) >= 2 and value[0] == value[-1] == "'":
+        value = value[1:-1]                      # strings: drop repr quotes
+    if name.startswith("temperature") and value.endswith(" C"):
+        value = value[:-2] + " °C"
+    return value, raw
+
+
+def _make_tree(master, hierarchical: bool = False) -> ttk.Treeview:
+    """Register table. Flat tables use headings only, so 'Field' lines up with its rows."""
     frame = tk.Frame(master, background=T.CARD, highlightthickness=1, highlightbackground=T.BORDER)
-    tree = ttk.Treeview(frame, columns=("cmd", "value"), show="tree headings")
-    tree.heading("#0", text="Field", anchor="w")
-    tree.heading("cmd", text="Command")
+    if hierarchical:
+        tree = ttk.Treeview(frame, columns=("cmd", "value", "raw"), show="tree headings")
+        tree.heading("#0", text="Field", anchor="w")
+        tree.column("#0", width=260, stretch=False)
+    else:
+        tree = ttk.Treeview(frame, columns=("field", "cmd", "value", "raw"), show="headings")
+        tree.heading("field", text="Field", anchor="w")
+        tree.column("field", width=230, stretch=False)
+    tree.heading("cmd", text="Command", anchor="w")
     tree.heading("value", text="Value", anchor="w")
-    tree.column("#0", width=230, stretch=False)
-    tree.column("cmd", width=110, anchor="center", stretch=False)
-    tree.column("value", width=500)
+    tree.heading("raw", text="Raw", anchor="w")
+    tree.column("cmd", width=110, stretch=False)
+    tree.column("value", width=340, stretch=False)
+    tree.column("raw", width=120)   # last column takes the slack, so Raw stays next to Value
     tree.tag_configure("odd", background="#0E1830")
     tree.tag_configure("err", foreground=T.FAINT)
     tree.tag_configure("section", foreground=T.SKY, font=T.font(10, "bold"))
@@ -454,8 +493,8 @@ class App(tk.Tk):
             tk.Label(word, text=text, background=T.HEADER, foreground=color, font=T.font(15, "bold"),
                      padx=0, bd=0).pack(side="left")
 
-        self.pill = tk.Label(bar, font=T.font(9, "bold"), padx=12, pady=4)
-        self.menu_btn = ttk.Button(bar, text="⋯", width=3, style="Icon.TButton", command=self.toggle_menu)
+        self.pill = tk.Label(bar, font=T.font(9, "bold"), padx=12, pady=4, width=13)  # fixed: no header shift
+        self.menu_btn = ttk.Button(bar, text="☰", width=3, style="Icon.TButton", command=self.toggle_menu)
         self.menu_btn.pack(side="right", padx=(10, 0))
         self.pill.pack(side="right")
         self.connect_btn = ttk.Button(bar, text="Connect", style="Accent.TButton", command=self.toggle_connect)
@@ -556,7 +595,7 @@ class App(tk.Tk):
         _section(ctl, "All registers").pack(side="left")
         self.record_btn = ttk.Button(ctl, text="●  Record CSV", command=self.toggle_recording)
         self.record_btn.pack(side="right")
-        self.poll_btn = ttk.Button(ctl, text="Pause", command=self.toggle_polling)
+        self.poll_btn = ttk.Button(ctl, text=PAUSE_TEXT, width=10, command=self.toggle_polling)
         self.poll_btn.pack(side="right", padx=(0, 8))
         tk.Label(ctl, text="s", background=T.BG, foreground=T.MUTED).pack(side="right", padx=(4, 14))
         self.interval_var = tk.DoubleVar(value=1.0)
@@ -649,7 +688,7 @@ class App(tk.Tk):
         tk.Label(tab, background=T.BG, foreground=T.FAINT, anchor="w", text=(
             "Pack identity, telemetry and, for TI families, chip status read with documented "
             "read-only queries (works on sealed packs).")).pack(fill="x", pady=(8, 8))
-        self.info_tree = _make_tree(tab)
+        self.info_tree = _make_tree(tab, hierarchical=True)
         self.info_tree.frame.pack(fill="both", expand=True)
 
     def _build_console_tab(self) -> None:
@@ -675,15 +714,31 @@ class App(tk.Tk):
         self.console_entry = ttk.Entry(row, font=(T.MONO, 10))
         self.console_entry.pack(side="left", fill="x", expand=True)
         self.console_entry.bind("<Return>", lambda e: self.send_console())
+        self.console_entry.bind("<FocusIn>", lambda e: self._console_hint(False))
+        self.console_entry.bind("<FocusOut>", lambda e: self._console_hint(not self.console_entry.get()))
+        self._hint_on = False
+        self._console_hint(True)
         ttk.Button(row, text="Send", command=self.send_console).pack(side="left", padx=(8, 0))
+
+    def _console_hint(self, show: bool) -> None:
+        """Placeholder text for the console input (ttk.Entry has none built in)."""
+        e = self.console_entry
+        if show and not self._hint_on:
+            e.insert(0, CONSOLE_HINT)
+            e.configure(style="Hint.TEntry")
+            self._hint_on = True
+        elif not show and self._hint_on:
+            e.delete(0, "end")
+            e.configure(style="TEntry")
+            self._hint_on = False
 
     # -- small UI helpers -------------------------------------------------
     def _set_pill(self, state: str) -> None:
         text, fg, bg = {
             "offline": ("●  Offline", T.MUTED, T.CARD_HI),
-            "connecting": ("●  Connecting…", T.SKY, "#0C2A3D"),
+            "connecting": ("●  Connecting…", T.SKY, T.SEL_BG),
             "live": ("●  Live", T.EMERALD, T.GREEN_BG),
-            "paused": ("❚❚  Paused", T.SKY, "#0C2A3D"),
+            "paused": ("‖  Paused", T.SKY, T.SEL_BG),
             "nogauge": ("●  No gauge", T.AMBER, T.AMBER_BG),
             "error": ("●  Error", T.RED, T.RED_BG),
         }[state]
@@ -731,12 +786,16 @@ class App(tk.Tk):
         self.console.configure(state="disabled")
 
     def _fill_tree(self, tree: ttk.Treeview, results: dict, parent: str = "") -> None:
+        flat = "field" in tree.cget("columns")
         for n, (name, r) in enumerate(results.items()):
             tags = ("odd",) if n % 2 else ()
             if "error" in r:
                 tags += ("err",)
-            tree.insert(parent, "end", text=name, values=(r["cmd"], r.get("text") or f"[{r['error']}]"),
-                        tags=tags)
+            value, raw = split_value(name, r)
+            if flat:
+                tree.insert(parent, "end", values=(name, r["cmd"], value, raw), tags=tags)
+            else:
+                tree.insert(parent, "end", text=name, values=(r["cmd"], value, raw), tags=tags)
 
     def _numeric_fields(self) -> list[str]:
         names = [r.name for r in telemetry_regs(self.chip) if r.kind in ("u16", "s16")]
@@ -835,16 +894,16 @@ class App(tk.Tk):
             self.connect_btn.configure(text="Disconnect", style="TButton")
             self.read_info_btn.configure(state="normal")
             words = info.split()
-            bridge = f"bridge v{words[1]}" if len(words) > 1 else "bridge"
+            parts = [port, self.chip.key, f"bridge v{words[1]}" if len(words) > 1 else "bridge"]
             fw = next((w[3:] for w in words if w.startswith("FW=")), None)
             if fw:
-                bridge += f" (fw {fw})"
-            self.info_var.set(f"{port} · {self.chip.title} · {bridge}" + (" (simulated)" if "DEMO" in words else ""))
+                parts.append(f"fw {fw}")
+            self.info_var.set(" · ".join(parts))
             self._status(f"Connected to {port}")
             self._console_print(f"connected: {info}", "note")
             self._show_dashboard(True)
             self.polling = True
-            self.poll_btn.configure(text="Pause")
+            self.poll_btn.configure(text=PAUSE_TEXT)
             self._poll()
 
         self.worker.submit(job, done)
@@ -872,7 +931,7 @@ class App(tk.Tk):
     # -- polling ----------------------------------------------------------
     def toggle_polling(self) -> None:
         self.polling = not self.polling
-        self.poll_btn.configure(text="Pause" if self.polling else "Resume")
+        self.poll_btn.configure(text=PAUSE_TEXT if self.polling else RESUME_TEXT)
         self._set_pill("live" if self.polling else "paused")
         if self.polling:
             self._poll()
@@ -1048,7 +1107,7 @@ class App(tk.Tk):
 
     # -- console ------------------------------------------------------------
     def send_console(self) -> None:
-        line = self.console_entry.get().strip()
+        line = "" if self._hint_on else self.console_entry.get().strip()
         if not line:
             return
         self.console_entry.delete(0, "end")

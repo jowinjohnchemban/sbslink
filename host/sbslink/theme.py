@@ -21,7 +21,7 @@ BORDER = "#22324F"
 # Text (all >= 4.5:1 on CARD)
 TEXT = "#E8EEF7"
 MUTED = "#A3B1C6"
-FAINT = "#7586A0"
+FAINT = "#8A99B2"     # >= 5.1:1 on every surface (WCAG AA); the old #7586A0 failed on inputs/selection
 
 # Brand accents
 EMERALD = "#34D399"
@@ -106,7 +106,7 @@ def apply(root: tk.Tk) -> ttk.Style:
           background=[("disabled", CARD_HI), ("pressed", SKY_HI), ("active", SKY_HI)],
           foreground=[("disabled", FAINT)],
           lightcolor=[("active", SKY_HI)], darkcolor=[("active", SKY_HI)])
-    s.configure("Icon.TButton", padding=(8, 7))
+    s.configure("Icon.TButton", padding=(8, 3), font=(FAMILY, 13))
 
     # Inputs
     for widget in ("TCombobox", "TSpinbox", "TEntry"):
@@ -122,6 +122,7 @@ def apply(root: tk.Tk) -> ttk.Style:
               darkcolor=[("pressed", CARD_HI), ("focus", CARD_HI)],
               arrowcolor=[("pressed", SKY), ("hover", TEXT)],
               selectbackground=[("readonly", CARD_HI)], selectforeground=[("readonly", TEXT)])
+    s.configure("Hint.TEntry", foreground=FAINT)   # placeholder text
     # border around the drop-down list
     s.configure("ComboboxPopdownFrame", background=CARD_HI, bordercolor=BORDER, lightcolor=BORDER,
                 darkcolor=BORDER, borderwidth=1, relief="solid")
@@ -135,6 +136,7 @@ def apply(root: tk.Tk) -> ttk.Style:
     s.configure("TNotebook.Tab", background=BG, foreground=MUTED, padding=(18, 8), borderwidth=0,
                 font=font(10, "bold"), lightcolor=BG, darkcolor=BG, bordercolor=BG)
     s.map("TNotebook.Tab",
+          padding=[("selected", (18, 8))],   # clam shrinks the selected tab; keep every state identical
           background=[("selected", SEL_BG), ("active", CARD_HI)],
           foreground=[("selected", SKY), ("active", TEXT)],
           lightcolor=[("selected", SEL_BG), ("active", CARD_HI)],
@@ -161,7 +163,7 @@ def apply(root: tk.Tk) -> ttk.Style:
     s.configure("Treeview", background=CARD, fieldbackground=CARD, foreground=TEXT, rowheight=28,
                 bordercolor=CARD, lightcolor=CARD, darkcolor=CARD, borderwidth=0, font=font(10))
     s.map("Treeview", background=[("selected", "#1D3557")], foreground=[("selected", TEXT)])
-    s.configure("Treeview.Heading", background=CARD_HI, foreground=MUTED, relief="flat", padding=(8, 6),
+    s.configure("Treeview.Heading", background=CARD_HI, foreground=MUTED, relief="flat", padding=(3, 6),
                 font=font(9, "bold"), bordercolor=CARD_HI, lightcolor=CARD_HI, darkcolor=CARD_HI)
     s.map("Treeview.Heading", background=[("active", BORDER)])
     s.layout("Treeview", [("Treeview.treearea", {"sticky": "nswe"})])  # borderless

@@ -173,6 +173,15 @@ class BridgeTests(unittest.TestCase):
         self.assertIn(f"badge/version-{__version__}-", readme.read_text(encoding="utf-8"),
                       "update the README version badge when bumping sbslink.__version__")
 
+    def test_gui_value_split(self):
+        from sbslink.gui import split_value
+
+        self.assertEqual(split_value("temperature", {"text": "31.8 C (raw 0x0BE9)"}), ("31.8 °C", "0x0BE9"))
+        self.assertEqual(split_value("voltage", {"text": "11866 mV  (raw 0x2E5A)"}), ("11866 mV", "0x2E5A"))
+        self.assertEqual(split_value("device_chemistry", {"text": "'LION'"}), ("LION", ""))
+        self.assertEqual(split_value("pf_status", {"error": "NACK not acknowledged"}),
+                         ("not readable (NACK)", ""))
+
     def test_chart_ticks(self):
         from sbslink import charts
 
