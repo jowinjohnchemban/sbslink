@@ -36,7 +36,18 @@ from .detect import detect
 from .readout import KNOWN_USB_VIDS, csv_columns, dump, list_ports, read_all, telemetry_regs
 from .sbs import battery_status_flags, temperature_c
 
-LOG_DIR = Path(os.environ.get("SBSLINK_LOG_DIR", "logs"))
+def _default_log_dir() -> Path:
+    """$SBSLINK_LOG_DIR, else ./logs from a source checkout, else Documents/SBSLink/logs for the
+    packaged app (its working directory can be anything, e.g. System32 from a shortcut)."""
+    if os.environ.get("SBSLINK_LOG_DIR"):
+        return Path(os.environ["SBSLINK_LOG_DIR"])
+    if getattr(sys, "frozen", False):
+        docs = Path.home() / "Documents"
+        return (docs if docs.is_dir() else Path.home()) / "SBSLink" / "logs"
+    return Path("logs")
+
+
+LOG_DIR = _default_log_dir()
 REPO_URL = "https://github.com/jowinjohnchemban/sbslink"
 DOCS_URL = REPO_URL + "/blob/main/docs"
 ASSETS = Path(__file__).resolve().parent / "assets"
