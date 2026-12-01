@@ -23,7 +23,7 @@
 #include "led.h"
 #include "smbus.h"
 
-#define BRIDGE_VERSION "1"
+#define BRIDGE_VERSION "2"
 #define DEFAULT_ADDR   0x0B
 #define LINE_LEN       96
 
@@ -115,6 +115,17 @@ static bool writes_allowed(void)
 // ---------------------------------------------------------------------------
 // Command dispatcher
 // ---------------------------------------------------------------------------
+// ManufacturerAccess read queries allowed without ARM (MQ command).
+// These subcommands are documented as read-only, sealed-mode-safe queries in
+// TI's bq20z (SLUU313A/SLUU485A), bq30z (SLUU852A) and bq40z (SLUUCH2/
+// SLUUAQ3A) manuals: DeviceType, FirmwareVersion, HardwareVersion and the
+// SafetyAlert..ManufacturingStatus status reads. Anything else written to
+// ManufacturerAccess (seal, FET toggles, resets...) still needs WW + ARM.
+static bool mac_query_allowed(unsigned sub)
+{
+    return (sub >= 0x0001 && sub <= 0x0003) || (sub >= 0x0050 && sub <= 0x0057);
+}
+
 static void handle_line(char *line)
 {
     for (char *p = line; *p; p++) *p = (char)toupper((unsigned char)*p);
@@ -163,6 +174,15 @@ static void handle_line(char *line)
         printf("OK %02X ", len);
         for (int i = 0; i < len; i++) printf("%02X", buf[i]);
         reply("%s", "");
+
+    } else if (!strcmp(cmd, "MQ") && argc == 2 && parse_hex(argv[1], 0xFFFF, &a)) {
+        if (!mac_query_allowed(a)) {
+            reply("ERR NOTALLOWED not a read-only query subcommand");
+            return;
+        }
+        smb_result_t r = smbus_write_word(0x00, (uint16_t)a);  // ManufacturerAccess
+        if (r == SMB_OK) reply("OK");
+        else reply_smb_error(r);
 
     } else if (!strcmp(cmd, "ARM") && argc == 1) {
 #if CONFIG_SBSLINK_ENABLE_WRITES
