@@ -56,8 +56,9 @@ static smb_result_t map_err(esp_err_t e)
     switch (e) {
     case ESP_OK:            return SMB_OK;
     case ESP_ERR_TIMEOUT:   return SMB_TIMEOUT;
-    case ESP_FAIL:
-    case ESP_ERR_NOT_FOUND: return SMB_NACK;
+    case ESP_ERR_INVALID_RESPONSE:  // IDF 6.x: NACK received
+    case ESP_ERR_NOT_FOUND:         // probe: no ACK
+    case ESP_FAIL:          return SMB_NACK;
     default:                return SMB_BUS_ERROR;
     }
 }
