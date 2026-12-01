@@ -20,39 +20,13 @@ from pathlib import Path
 
 from .bridge import Bridge, BridgeError
 from .chips import FAMILIES, ChipFamily, get_family
-from .sbs import FORMATTERS, INFO, TELEMETRY, Reg, battery_status_flags, read_reg, temperature_c
+from .readout import KNOWN_USB_VIDS, csv_columns, dump, list_ports, read_all, sample, telemetry_regs
 
 LOG_DIR = Path(os.environ.get("SBSLINK_LOG_DIR", "logs"))
 
 
 def stamp() -> str:
     return datetime.now().strftime("%Y%m%d-%H%M%S")
-
-
-def fmt(reg: Reg, value, raw) -> str:
-    if reg.name == "temperature":
-        c = temperature_c(raw)
-        return f"{c:.1f} C (raw 0x{raw:04X})" if c is not None else f"INVALID (raw 0x{raw:04X})"
-    if reg.name in FORMATTERS:
-        return FORMATTERS[reg.name](raw)
-    if reg.kind == "str":
-        return repr(value)
-    if reg.kind == "hex":
-        return f"0x{value:0{len(raw) * 2}X} ({len(raw)} bytes)"
-    return f"{value} {reg.unit}  (raw 0x{raw:04X})"
-
-
-def read_all(bridge: Bridge, regs: list[Reg]) -> dict:
-    out = {}
-    for reg in regs:
-        try:
-            value, raw = read_reg(bridge, reg)
-            out[reg.name] = {"cmd": f"0x{reg.cmd:02X}", "value": value,
-                             "raw": raw.hex() if isinstance(raw, bytes) else raw,
-                             "text": fmt(reg, value, raw)}
-        except BridgeError as e:
-            out[reg.name] = {"cmd": f"0x{reg.cmd:02X}", "error": str(e)}
-    return out
 
 
 def print_table(results: dict) -> None:
@@ -63,18 +37,8 @@ def print_table(results: dict) -> None:
 # ---------------------------------------------------------------------------
 # Serial port discovery (Windows: COMx, Linux: /dev/ttyUSBx or /dev/ttyACMx)
 # ---------------------------------------------------------------------------
-# USB-UART chips found on ESP32 boards: Silicon Labs CP210x, WCH CH34x,
-# FTDI, Espressif native USB.
-KNOWN_USB_VIDS = {0x10C4: "CP210x", 0x1A86: "CH34x", 0x0403: "FTDI", 0x303A: "Espressif USB"}
-
-
-def candidate_ports():
-    from serial.tools import list_ports
-    return [p for p in list_ports.comports() if p.vid in KNOWN_USB_VIDS]
-
-
 def detect_port() -> str:
-    ports = candidate_ports()
+    ports = list_ports(only_known=True)
     if len(ports) == 1:
         return ports[0].device
     if not ports:
@@ -83,8 +47,7 @@ def detect_port() -> str:
 
 
 def cmd_ports() -> None:
-    from serial.tools import list_ports
-    for p in list_ports.comports():
+    for p in list_ports():
         tag = f"  <- {KNOWN_USB_VIDS[p.vid]}" if p.vid in KNOWN_USB_VIDS else ""
         print(f"{p.device:<16} {p.description}{tag}")
 
@@ -101,10 +64,6 @@ def cmd_scan(b: Bridge, a) -> None:
     print("ACK at: " + (" ".join(f"0x{x:02X}" for x in found) or "none"))
 
 
-def telemetry_regs(chip: ChipFamily) -> list[Reg]:
-    return TELEMETRY + chip.telemetry
-
-
 def cmd_chips() -> None:
     for f in FAMILIES.values():
         ops = ", ".join(f.service_ops) or "none"
@@ -116,18 +75,7 @@ def cmd_status(b: Bridge, a) -> None:
 
 
 def cmd_dump(b: Bridge, a) -> None:
-    chip: ChipFamily = a.chip
-    data = {
-        "timestamp": datetime.now().isoformat(timespec="seconds"),
-        "bridge": b.info,
-        "chip_family": chip.key,
-        "info": read_all(b, INFO),
-        "telemetry": read_all(b, telemetry_regs(chip)),
-    }
-    if chip.status:
-        data["chip_status"] = read_all(b, chip.status)
-    if chip.security_mode:
-        data["security_mode"] = chip.security_mode(b)
+    data = dump(b, a.chip)
     for section in ("info", "telemetry", "chip_status"):
         if section in data:
             print(f"[{section}]")
@@ -144,30 +92,16 @@ def cmd_log(b: Bridge, a) -> None:
     path = Path(a.out) if a.out else LOG_DIR / f"telemetry-{stamp()}.csv"
     path.parent.mkdir(parents=True, exist_ok=True)
     regs = telemetry_regs(a.chip)
-    cols = ["time", "elapsed_s"] + [r.name for r in regs] + ["temperature_c", "battery_flags", "errors"]
     start = time.monotonic()
     n = 0
     with path.open("w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=cols)
+        w = csv.DictWriter(f, fieldnames=csv_columns(regs))
         w.writeheader()
         print(f"Logging every {a.interval}s to {path} (Ctrl+C to stop)")
         try:
             while a.count == 0 or n < a.count:
                 t0 = time.monotonic()
-                row = {"time": datetime.now().isoformat(timespec="milliseconds"),
-                       "elapsed_s": round(t0 - start, 3)}
-                errors = []
-                for reg in regs:
-                    try:
-                        value, raw = read_reg(b, reg)
-                        row[reg.name] = value
-                        if reg.name == "temperature":
-                            row["temperature_c"] = temperature_c(raw)
-                        if reg.name == "battery_status":
-                            row["battery_flags"] = " ".join(battery_status_flags(raw))
-                    except BridgeError as e:
-                        errors.append(f"{reg.name}:{e.code}")
-                row["errors"] = " ".join(errors)
+                row, errors = sample(b, regs, start)
                 w.writerow(row)
                 f.flush()
                 n += 1
