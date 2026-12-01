@@ -82,6 +82,18 @@ class BridgeTests(unittest.TestCase):
             b.read_block(0x54)
         self.assertEqual(cm.exception.code, "NACK")
 
+    def test_port_lost_is_bridge_error(self):
+        import serial
+
+        b = make_bridge({})
+
+        def gone():
+            raise serial.SerialException("ClearCommError failed (Access is denied.)")
+        b.ser.readline = gone
+        with self.assertRaises(BridgeError) as cm:
+            b.read_word(0x09)
+        self.assertEqual(cm.exception.code, "PORT")
+
     def test_signed_current(self):
         b = make_bridge({"RW 0A": "OK FFFF"})
         reg = next(r for r in sbs.TELEMETRY if r.name == "current")

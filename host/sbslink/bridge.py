@@ -31,7 +31,10 @@ class Bridge:
         # Keep DTR/RTS released so opening the port doesn't reset the ESP32.
         self.ser.dtr = False
         self.ser.rts = False
-        self.ser.open()
+        try:
+            self.ser.open()
+        except serial.SerialException as e:
+            raise BridgeError("PORT", f"cannot open {port}: {e}") from e
         self._sync()
 
     # -- context manager -------------------------------------------------
@@ -63,13 +66,21 @@ class Bridge:
                 self.info = self.command("PING")
                 if self.info.startswith("SBSLINK-BRIDGE"):
                     return
-            except BridgeError:
-                pass
+            except BridgeError as e:
+                if e.code == "PORT":
+                    raise
             time.sleep(0.5)  # ESP32 may still be booting
         raise BridgeError("NOBRIDGE", f"no sbslink-bridge answering on {self.ser.port}")
 
     def command(self, line: str) -> str:
         """Send one request; return the text after 'OK', raise on 'ERR'."""
+        try:
+            return self._command(line)
+        except serial.SerialException as e:
+            # e.g. the USB device vanished (unplugged, brown-out from bad wiring)
+            raise BridgeError("PORT", f"serial port lost ({e}); check USB and wiring") from e
+
+    def _command(self, line: str) -> str:
         self._log(">", line)
         self.ser.write((line + "\n").encode("ascii"))
         deadline = time.monotonic() + self.ser.timeout * 3
