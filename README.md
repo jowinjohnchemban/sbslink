@@ -72,6 +72,7 @@ firmware/sbslink-bridge/   ESP32 firmware (ESP-IDF 6.1): USB-serial ↔ SMBus br
 host/                      sbslink: Python CLI + library (Windows/Linux)
 docs/wiring.md             Wiring diagram, step-by-step guide, safety, troubleshooting
 docs/bridge-protocol.md    PC ↔ ESP32 serial protocol
+docs/gui-design.md         GUI design system: tokens, components, accessibility, copy
 docs/gauges/               Supported chip families, SBS standard, tested packs, adding a family
 docs/case-studies/         Notes from specific packs (Dell GK5KY)
 docs/reference/            Links to vendor manuals (PDFs kept local)
