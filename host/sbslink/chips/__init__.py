@@ -21,6 +21,7 @@ class ServiceOp:
     description: str
     run: Callable[[Bridge, "object"], str]   # (bridge, cli args) -> result text
     needs_unsealed: bool = True
+    check: Callable[["object"], None] | None = None   # validate CLI args before confirm/ARM
 
 
 @dataclass(frozen=True)

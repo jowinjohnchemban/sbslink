@@ -135,16 +135,26 @@ def lifetime_data_reset(bridge: Bridge) -> None:
 # ---------------------------------------------------------------------------
 # CLI service operations
 # ---------------------------------------------------------------------------
-def _op_unseal(bridge: Bridge, a) -> str:
+def _key_bytes(text: str) -> bytes:
+    return bytes.fromhex(text.strip().replace(" ", ""))
+
+
+def _unseal_keys(a) -> list[tuple[str, str]]:
     # SLUU852A prints no default key, so there is no 'default'.
     keys = resolve_keys(a, "ti-bq30z", {}, "unseal", "16-byte key as 32 hex chars")
-    def to_bytes(text: str) -> bytes:
-        return bytes.fromhex(text.strip().replace(" ", ""))
-
-    for text, label in keys:  # validate all before touching the gauge
-        if len(to_bytes(text)) != 16:
+    for text, label in keys:  # validate all before confirm/ARM
+        try:
+            ok = len(_key_bytes(text)) == 16
+        except ValueError:
+            ok = False
+        if not ok:
             raise SystemExit(f"{label}: key must be 16 bytes (32 hex chars)")
-    used = try_keys(keys, lambda text: unseal(bridge, to_bytes(text)))
+    return keys
+
+
+def _op_unseal(bridge: Bridge, a) -> str:
+    keys = _unseal_keys(a)
+    used = try_keys(keys, lambda text: unseal(bridge, _key_bytes(text)))
     return f"unsealed with {used}" if used else "still sealed - key(s) rejected"
 
 
@@ -171,7 +181,7 @@ def _op_lt_reset(bridge: Bridge, a) -> str:
 
 SERVICE_OPS = {
     "unseal": ServiceOp("unseal with the 128-bit key from --key or --key-file (one SHA-1 attempt)", _op_unseal,
-                        needs_unsealed=False),
+                        needs_unsealed=False, check=_unseal_keys),
     "seal": ServiceOp("seal the gauge (ManufacturerAccess 0x0030)", _op_seal, needs_unsealed=False),
     "df-read": ServiceOp("select and read one DataFlash row (--row; selecting is a MAC write)", _op_df_read),
     "reset-cycles": ServiceOp("zero the DataFlash cycle count (bq30z50/55 layout: row 21, bytes 23-24)",

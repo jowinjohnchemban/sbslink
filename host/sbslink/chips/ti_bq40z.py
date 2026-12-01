@@ -25,8 +25,8 @@ from __future__ import annotations
 from ..bridge import Bridge
 from ..sbs import Reg
 from . import ChipFamily, ServiceOp
-from .ti_common import (MAC_STATUS_ALL, mac_read_block_access, resolve_keys, seal,
-                        security_mode_32, try_keys, unseal_two_word)
+from .ti_common import (MAC_STATUS_ALL, check_two_word_keys, mac_read_block_access, resolve_keys,
+                        seal, security_mode_32, try_keys, unseal_two_word)
 
 SEAL_DEVICE = 0x0030
 
@@ -63,14 +63,26 @@ def is_unsealed(bridge: Bridge) -> bool:
     return security_mode(bridge) in ("UNSEALED", "FULL ACCESS")
 
 
-def _op_unseal(bridge: Bridge, a) -> str:
+def _unseal_keys(a) -> list[tuple[str, str]]:
     keys = resolve_keys(a, "ti-bq40z", DEFAULT_KEYS, "unseal", KEY_HINT)
+    check_two_word_keys(keys)
+    return keys
+
+
+def _full_access_keys(a) -> list[tuple[str, str]]:
+    keys = resolve_keys(a, "ti-bq40z", DEFAULT_KEYS, "full-access", KEY_HINT)
+    check_two_word_keys(keys)
+    return keys
+
+
+def _op_unseal(bridge: Bridge, a) -> str:
+    keys = _unseal_keys(a)
     used = try_keys(keys, lambda k: unseal_two_word(bridge, k, is_unsealed))
     return f"unsealed with {used}" if used else "still sealed - key(s) rejected"
 
 
 def _op_full_access(bridge: Bridge, a) -> str:
-    keys = resolve_keys(a, "ti-bq40z", DEFAULT_KEYS, "full-access", KEY_HINT)
+    keys = _full_access_keys(a)
     used = try_keys(keys, lambda k: unseal_two_word(bridge, k,
                                                     lambda b: security_mode(b) == "FULL ACCESS"))
     return f"full access with {used}" if used else "not in full access - key(s) rejected"
@@ -93,9 +105,10 @@ FAMILY = ChipFamily(
     is_unsealed=is_unsealed,
     service_ops={
         "unseal": ServiceOp("unseal with a two-word key: --key, --key-file, or --key default "
-                            "(TRM factory default; one attempt)", _op_unseal, needs_unsealed=False),
+                            "(TRM factory default; one attempt)", _op_unseal, needs_unsealed=False,
+                            check=_unseal_keys),
         "full-access": ServiceOp("unsealed -> full access with a two-word key (--key/--key-file/"
-                                 "--key default; one attempt)", _op_full_access),
+                                 "--key default; one attempt)", _op_full_access, check=_full_access_keys),
         "seal": ServiceOp("seal the gauge (MAC 0x0030 SealDevice)", _op_seal),
     },
     device_types={

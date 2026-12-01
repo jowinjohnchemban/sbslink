@@ -148,6 +148,15 @@ def resolve_keys(a, family: str, defaults: dict[str, tuple[str, str]], which: st
     raise SystemExit(f"--key or --key-file required ({hint})")
 
 
+def check_two_word_keys(keys: list[tuple[str, str]]) -> None:
+    """Fail early (before confirm/ARM) on malformed two-word keys."""
+    for text, label in keys:
+        try:
+            parse_two_word_key(text)
+        except ValueError as e:
+            raise SystemExit(f"{label}: {e}") from None
+
+
 def try_keys(keys: list[tuple[str, str]], attempt) -> str | None:
     """Try each key once, in order, waiting out the gauge's lockout between
     rejections. Returns the label of the key that worked, or None."""

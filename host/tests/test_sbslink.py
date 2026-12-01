@@ -256,7 +256,7 @@ class BridgeTests(unittest.TestCase):
         from sbslink.cli import cmd_wait
 
         b = make_bridge({"RW 09": "OK 2EE0"})
-        cmd_wait(b, argparse.Namespace(addr="0B", interval=0, timeout=1))  # returns, no exit
+        cmd_wait(b, argparse.Namespace(addr=0x0B, interval=0, timeout=1))  # returns, no exit
 
     def test_wait_ignores_noise(self):
         import argparse
@@ -264,7 +264,15 @@ class BridgeTests(unittest.TestCase):
 
         b = make_bridge({"RW 09": "OK FFFF", "SCAN": "OK 08"})  # stray ACKs, garbage data
         with self.assertRaises(SystemExit):
-            cmd_wait(b, argparse.Namespace(addr="0B", interval=0, timeout=0.05))
+            cmd_wait(b, argparse.Namespace(addr=0x0B, interval=0, timeout=0.05))
+
+    def test_command_rejects_non_ascii_and_strips_bom(self):
+        b = make_bridge({"PING": "OK SBSLINK-BRIDGE 2"})
+        self.assertEqual(b.command("﻿PING"), "SBSLINK-BRIDGE 2")
+        self.assertEqual(b.command("ping"), "SBSLINK-BRIDGE 2")   # case-insensitive from the host
+        with self.assertRaises(BridgeError) as cm:
+            b.command("RW 0é")
+        self.assertEqual(cm.exception.code, "SYNTAX")
 
     def test_signed_current(self):
         b = make_bridge({"RW 0A": "OK FFFF"})

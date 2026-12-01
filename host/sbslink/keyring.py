@@ -78,4 +78,4 @@ def find(entries: list[KeyEntry], family: str, kind: str, label: str | None = No
 
 
 def masked(key: str) -> str:
-    return key[:2] + "…" + key[-2:]
+    return key[:2] + "..." + key[-2:]   # ASCII: survives any console code page

@@ -58,7 +58,7 @@ def cmd_ports() -> None:
 # Commands
 # ---------------------------------------------------------------------------
 def cmd_ping(b: Bridge, a) -> None:
-    print(b.info)
+    print(b.command("PING"))   # a live round trip, not the cached hello
 
 
 def cmd_scan(b: Bridge, a) -> None:
@@ -72,7 +72,7 @@ def cmd_wait(b: Bridge, a) -> None:
     Success needs two consecutive plausible Voltage (0x09) reads, so a noisy bus
     that produces stray ACKs is not mistaken for a gauge.
     """
-    addr = int(a.addr, 16)
+    addr = a.addr
     print(f"Waiting for a gauge at 0x{addr:02X} (Ctrl+C to stop)...")
     start = time.monotonic()
     good = 0
@@ -191,7 +191,7 @@ def cmd_log(b: Bridge, a) -> None:
 
 
 def cmd_read(b: Bridge, a) -> None:
-    cmd = int(a.cmd, 16)
+    cmd = a.cmd
     if a.block:
         data = b.read_block(cmd)
         print(f"0x{cmd:02X} block ({len(data)} bytes): {data.hex(' ').upper()}  {data!r}")
@@ -204,7 +204,7 @@ WRITE_COMMANDS = ("ARM", "WW", "WB")
 
 
 def cmd_shell(b: Bridge, a) -> None:
-    print("Raw bridge protocol. Commands: PING SCAN ADDR RW RB" +
+    print("Raw bridge protocol. Commands: PING SCAN ADDR RW RB MQ" +
           (" ARM DISARM WW WB" if a.allow_write else "") + ". Empty line to quit.")
     while True:
         try:
@@ -236,19 +236,35 @@ def cmd_service(b: Bridge, a) -> None:
         sys.exit(f"{chip.key} service operations: {', '.join(chip.service_ops)}")
     if not a.allow_write:
         sys.exit("service operations need --allow-write")
+    # Validate everything that doesn't need writes before asking for YES or arming.
+    if op.check:
+        op.check(a)
+    if op.needs_unsealed and not (chip.is_unsealed and chip.is_unsealed(b)):
+        sys.exit("gauge is sealed - unseal first (sbslink --chip ... service unseal --allow-write)")
     if not confirm(op.description):
         sys.exit("aborted")
     a.log_dir = str(LOG_DIR)
     b.arm()
     try:
-        if op.needs_unsealed and not (chip.is_unsealed and chip.is_unsealed(b)):
-            sys.exit("gauge is sealed - unseal first")
         print(op.run(b, a))
     finally:
         b.disarm()
 
 
 # ---------------------------------------------------------------------------
+def _hex(limit: int, what: str):
+    """argparse type: hex number ('17', '0x17') in 0..limit, with a clear error otherwise."""
+    def parse(text: str) -> int:
+        try:
+            value = int(text, 16)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"{what} must be hex, e.g. 0B or 0x0B (got {text!r})") from None
+        if not 0 <= value <= limit:
+            raise argparse.ArgumentTypeError(f"{what} must be 0x00-0x{limit:02X} (got {text!r})")
+        return value
+    return parse
+
+
 class _VersionAction(argparse.Action):
     """--version, resolved lazily so normal runs don't ask git for the commit."""
 
@@ -265,7 +281,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--port", default=os.environ.get("SBSLINK_PORT"),
                    help="serial port (COM3, /dev/ttyUSB0...); default: $SBSLINK_PORT or auto-detect")
     p.add_argument("--baud", type=int, default=115200)
-    p.add_argument("--addr", default="0B", help="gauge 7-bit address, hex (default 0B)")
+    p.add_argument("--addr", type=_hex(0x7F, "address"), default=0x0B,
+                   help="gauge 7-bit address, hex (default 0B)")
     p.add_argument("--trace", help="append every bridge line to this file")
     p.add_argument("--chip", default=os.environ.get("SBSLINK_CHIP", "sbs"),
                    help="chip family or 'auto' (default: $SBSLINK_CHIP or 'sbs'); list with 'sbslink chips'")
@@ -301,7 +318,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_log)
 
     s = sub.add_parser("read", help="read one command (hex)")
-    s.add_argument("cmd")
+    s.add_argument("cmd", type=_hex(0xFF, "command"), help="SBS command code, hex (e.g. 17)")
     s.add_argument("--block", action="store_true")
     s.set_defaults(fn=cmd_read)
 
@@ -347,8 +364,8 @@ def main(argv: list[str] | None = None) -> None:
         trace = open(a.trace, "a")
     try:
         with open_bridge(port, a.baud, trace=trace) as b:
-            if a.addr.upper() != "0B":
-                b.set_address(int(a.addr, 16))
+            if a.addr != 0x0B:
+                b.set_address(a.addr)
             if auto and a.command not in ("detect", "wait"):
                 d = detect(b, query=True)
                 if d.family and d.confidence in ("medium", "high"):

@@ -23,8 +23,8 @@ from __future__ import annotations
 from ..bridge import Bridge, BridgeError
 from ..sbs import Reg
 from . import ChipFamily, ServiceOp
-from .ti_common import (MAC_STATUS_ALL, mac_read_word, resolve_keys, seal, sec_from_status16,
-                        try_keys, unseal_two_word)
+from .ti_common import (MAC_STATUS_ALL, check_two_word_keys, mac_read_word, resolve_keys, seal,
+                        sec_from_status16, try_keys, unseal_two_word)
 
 SEAL_DEVICE = 0x0020
 
@@ -64,10 +64,16 @@ def is_unsealed(bridge: Bridge) -> bool:
     return security_mode(bridge) in ("UNSEALED", "FULL ACCESS")
 
 
-def _op_unseal(bridge: Bridge, a) -> str:
+def _unseal_keys(a) -> list[tuple[str, str]]:
     # SLUU313A/SLUU264A/SLUU485A print no default unseal key, so there is no 'default'.
     keys = resolve_keys(a, "ti-bq20z", {}, "unseal",
                         "two 16-bit words, first word first, e.g. '1234 ABCD'")
+    check_two_word_keys(keys)
+    return keys
+
+
+def _op_unseal(bridge: Bridge, a) -> str:
+    keys = _unseal_keys(a)
     used = try_keys(keys, lambda k: unseal_two_word(bridge, k, is_unsealed))
     return f"unsealed with {used}" if used else "still sealed - key(s) rejected"
 
@@ -89,7 +95,7 @@ FAMILY = ChipFamily(
     is_unsealed=is_unsealed,
     service_ops={
         "unseal": ServiceOp("unseal with a two-word key from --key or --key-file (one attempt; ManufacturerAccess)",
-                            _op_unseal, needs_unsealed=False),
+                            _op_unseal, needs_unsealed=False, check=_unseal_keys),
         "seal": ServiceOp("seal the gauge (ManufacturerAccess 0x0020, bq20z/bq3050 Seal Device)", _op_seal),
     },
     device_types={

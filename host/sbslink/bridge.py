@@ -34,7 +34,14 @@ class Bridge:
         try:
             self.ser.open()
         except serial.SerialException as e:
-            raise BridgeError("PORT", f"cannot open {port}: {e}") from e
+            text = str(e)
+            if "FileNotFoundError" in text or "No such file" in text:   # Windows / Linux wording
+                why = "not found. Is the bridge plugged in? See 'sbslink ports'"
+            elif "PermissionError" in text or "Access is denied" in text or "busy" in text.lower():
+                why = "is in use by another program (serial monitor, another sbslink window)"
+            else:
+                why = f"could not be opened ({text})"
+            raise BridgeError("PORT", f"{port} {why}") from e
         self._sync()
 
     # -- context manager -------------------------------------------------
@@ -74,6 +81,9 @@ class Bridge:
 
     def command(self, line: str) -> str:
         """Send one request; return the text after 'OK', raise on 'ERR'."""
+        line = line.replace("﻿", "").strip().upper()   # BOMs from pasted text; firmware wants upper case
+        if not line.isascii() or "\n" in line or "\r" in line:
+            raise BridgeError("SYNTAX", "commands are single lines of plain ASCII, e.g. RW 09")
         try:
             return self._command(line)
         except serial.SerialException as e:
