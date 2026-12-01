@@ -1,0 +1,12 @@
+# sbslink (host tool)
+
+Windows/Linux command-line tool for Smart Battery System (SBS) gauges, talking
+through the `sbslink-bridge` ESP32 firmware. See the project README for setup.
+
+```
+pip install -e .
+sbslink ports          # find the bridge
+sbslink status         # one telemetry read
+sbslink dump           # everything readable -> logs/dump-*.json
+sbslink log            # telemetry -> logs/telemetry-*.csv
+```
