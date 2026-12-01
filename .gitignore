@@ -1,0 +1,29 @@
+# Firmware build output (ESP-IDF)
+firmware/*/build*/
+firmware/*/sdkconfig
+firmware/*/sdkconfig.old
+firmware/*/managed_components/
+firmware/*/dependencies.lock
+
+# Host tool (Python)
+host/.venv/
+__pycache__/
+*.egg-info/
+*.pyc
+
+# Local data: serial captures, dumps, DataFlash backups (may contain pack serial numbers)
+logs/
+
+# Vendor reference PDFs (copyrighted, keep local)
+docs/reference/*.pdf
+
+# Editors / OS (shared VS Code settings at repo root are kept)
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/extensions.json
+firmware/*/.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
