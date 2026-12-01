@@ -289,7 +289,10 @@ def main(argv: list[str] | None = None) -> None:
         cmd_ports()
         return
     port = a.port or detect_port()
-    trace = open(a.trace, "a") if a.trace else None
+    trace = None
+    if a.trace:
+        Path(a.trace).parent.mkdir(parents=True, exist_ok=True)
+        trace = open(a.trace, "a")
     try:
         with Bridge(port, a.baud, trace=trace) as b:
             if a.addr.upper() != "0B":
