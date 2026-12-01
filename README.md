@@ -164,8 +164,8 @@ with `--port COM3`, `--port /dev/ttyUSB0` or `$SBSLINK_PORT`.
 | `sbslink wait` | Poll until the gauge answers (waking a pack, checking wiring) |
 | `sbslink detect [--query]` | Identify the chip family |
 | `sbslink status` | Read telemetry once |
-| `sbslink dump` | Read everything readable → `logs/dump-*.json` |
-| `sbslink log --interval 2` | Telemetry → `logs/telemetry-*.csv` |
+| `sbslink dump [--out FILE]` | Read everything readable → `logs/dump-*.json` |
+| `sbslink log [--interval 2] [--count N] [--out FILE]` | Telemetry → `logs/telemetry-*.csv` (Ctrl+C stops) |
 | `sbslink read 17` / `read 20 --block` | Read any word / block command |
 | `sbslink shell` | Interactive raw protocol |
 | `sbslink service <op> --allow-write` | Gated chip-family operations (e.g. `unseal`, `seal`, `reset-cycles`) |
@@ -181,10 +181,16 @@ Global options:
 
 | Option | Meaning |
 |---|---|
-| `--chip <family>` | Chip family, or `auto` to detect (`$SBSLINK_CHIP`; default `sbs`) |
+| `--chip <family>` | Chip family, or `auto` to detect (`$SBSLINK_CHIP`; default `sbs`, which sends no ManufacturerAccess queries) |
 | `--port <port>` | Serial port (`$SBSLINK_PORT`; default auto-detect) |
-| `--addr <hex>` | Gauge address (default `0B`) |
-| `--trace <file>` | Record every bus transaction |
+| `--addr <hex>` | Gauge address, `0B` or `0x0B` (default `0B`) |
+| `--trace <file>` | Record every bridge line, with timestamps |
+| `--baud <n>` | Bridge baud rate (default 115200) |
+| `--version` | Version and build commit |
+
+Environment variables: `SBSLINK_PORT`, `SBSLINK_CHIP` (as above),
+`SBSLINK_LOG_DIR` (where dumps, logs and backups go; default `logs`) and
+`SBSLINK_KEYS` (keyring file path).
 
 Example: detect the chip and dump everything readable:
 
@@ -198,21 +204,27 @@ sbslink --chip auto dump
 sbslink gui          # or: sbslink-gui (no console window on Windows)
 ```
 
-A lightweight dark-themed desktop app (Tkinter only, no extra dependencies)
-in the project's colours.
+A lightweight dark-themed desktop app in the project's colours. It needs only
+Tkinter and Pillow; Pillow draws the anti-aliased charts.
 
-- **Dashboard:** connects and goes live in one click.
-  - Voltage (with per-cell values), current, charge, temperature, cycle count and health cards.
+- **Dashboard:** connects and goes live in one click (the chip is auto-detected).
+  - Cards for voltage (with per-cell values), current, charge, temperature, cycle count and health, with sparklines and warning colours.
   - BatteryStatus flags as labelled chips, with alarms in red.
   - A hint when the bridge answers but no gauge does.
-  - Every register in a table.
+  - Every register in a table (value and raw).
   - Pause/resume, poll interval, and one-click **Record CSV** to `logs/`.
-- **Chart:** rolling plot of any numeric field.
+- **Charts:**
+  - **Power** (voltage and current);
+  - **Cells** (per-cell voltages, plus a balance bar chart showing the imbalance in mV);
+  - **Charge**;
+  - **Temperature**, with warning lines;
+  - hover for values, and a 1, 5 or 15-minute (or All) time window.
 - **Details:** pack identity, telemetry, chip status and security state (works sealed); save as JSON.
 - **Console:** raw bridge protocol, read-only.
-- Status pill (Offline / Live / No gauge / Error).
-- Ports are re-detected automatically while disconnected.
-- The window fits laptop screens.
+- Status pill: Offline, Connecting, Live, Paused, No gauge, Error.
+- **File / Help** menu (logs folder, wiring guide, supported chips, report an issue, About).
+- Keyboard: Tab through controls; Ctrl+Tab switches tabs; F5 refreshes ports; F1 opens About.
+- Ports are re-detected automatically while disconnected, and the window fits laptop screens.
 
 The GUI never writes to the gauge. Service operations stay in the CLI, behind
 `--allow-write` and a typed confirmation. On Linux, Tkinter may need the
