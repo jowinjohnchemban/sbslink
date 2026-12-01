@@ -1,4 +1,19 @@
-# Investigation log
+# Case study: Dell GK5KY
+
+## Pack
+
+| Item | Value | Confidence |
+|---|---|---|
+| Battery | Dell GK5KY, 3-cell Li-ion (~11.1 V nominal), 8-pin connector | From label |
+| Gauge IC | TI BQ30472 | Not yet confirmed from the PCB marking |
+| Bus | SMBus, 7-bit address `0x0B`, 100 kHz | Confirmed (gauge answered) |
+
+### Connector pinout: not verified
+
+Dell does not publish a GK5KY pinout. A generic 8-pin table circulated during
+the investigation (1–2 PACK−, 3 SMBC, 4 SMBD, 5 ID, 6 NTC, 7–8 PACK+) is a
+**guess**. Identify the pins on your own pack as described in
+[../wiring.md](../wiring.md#1-identify-the-packs-pins) and record them here.
 
 ## Objective
 

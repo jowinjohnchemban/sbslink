@@ -18,7 +18,7 @@ analysis run on the PC, so you iterate in Python without re-flashing.
 ## Safety and intended use
 
 - Lithium-ion packs can catch fire. Never connect PACK+ to the ESP32, never
-  short pack terminals, and read [docs/hardware.md](docs/hardware.md) first.
+  short pack terminals, and read [docs/wiring.md](docs/wiring.md) first.
 - **Read-only by default.** Writes need a firmware build option, a runtime
   `ARM`, the `--allow-write` flag and a typed confirmation.
 - No unlock keys are included and the tool does not guess or brute-force
@@ -33,12 +33,35 @@ analysis run on the PC, so you iterate in Python without re-flashing.
 ```
 firmware/sbslink-bridge/   ESP32 firmware (ESP-IDF 6.1): USB-serial ↔ SMBus bridge
 host/                      sbslink: Python CLI + library (Windows/Linux)
-docs/hardware.md           Wiring, safety checklist, bus troubleshooting
+docs/wiring.md             Wiring diagram, step-by-step guide, safety, troubleshooting
 docs/bridge-protocol.md    PC ↔ ESP32 serial protocol
 docs/gauge-protocol.md     SBS/TI gauge commands, security, DataFlash
 docs/case-studies/         Notes from specific packs (Dell GK5KY)
 docs/reference/            Links to vendor manuals (PDFs kept local)
 ```
+
+## Wiring
+
+```
+    PC                    ESP32 DevKit (sbslink-bridge)              Battery pack connector
+ ┌───────┐   USB cable   ┌──────────────────────────────┐
+ │       │═══════════════│ USB  (CP210x / CH340)        │
+ │       │  power + data │                              │
+ └───────┘               │ GPIO21 (SDA) ────────────────┼──────────  SMBD  (SMBus data)
+                         │ GPIO22 (SCL) ────────────────┼──────────  SMBC  (SMBus clock)
+                         │ GND ─────────────────────────┼──────────  PACK− (battery ground)
+                         │                              │
+                         │ 3V3, VIN/5V   (not used)     │      ✗     PACK+ (11–17 V): NEVER connect
+                         │                              │            ID / NTC / others: leave open
+                         │ GPIO2  blue LED  (status)    │
+                         │ red LED          (power)     │
+                         └──────────────────────────────┘
+```
+
+Only three wires: **SMBD → GPIO21, SMBC → GPIO22, PACK− → GND**. PACK+ is never
+connected. Measure your pack's pins before wiring; the step-by-step guide,
+pull-ups, safety checklist, LED codes and troubleshooting are in
+**[docs/wiring.md](docs/wiring.md)**.
 
 ## Quick start
 
