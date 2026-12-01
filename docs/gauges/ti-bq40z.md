@@ -37,8 +37,13 @@ access.
 
 | Transition | How |
 |---|---|
-| Sealed → Unsealed | Two-step: first word, then second word, of the unseal key to ManufacturerAccess. The TRMs document a TI factory-default key; OEM packs normally change it. |
-| Unsealed → Full Access | Same, with the Full Access key. |
+| Sealed → Unsealed | Two-step: first word, then second word, of the unseal key to ManufacturerAccess. Factory default `0x0414 0x3672`. |
+| Unsealed → Full Access | Same, with the Full Access key. Factory default `0xFFFF 0xFFFF`. |
+
+The defaults are printed in SLUUCH2 16.1.33 and SLUUAQ3A 13.1.29 (Security
+Keys). TI recommends changing them and OEM packs normally do, so expect the
+defaults to be rejected on branded packs; they work on unprogrammed or
+generic ones.
 | → Sealed | MAC **`0x0030`** SealDevice. |
 
 ⚠ MAC **`0x0020`** on this family is **DischargeFETToggle**, not seal. Never
@@ -54,6 +59,12 @@ Returned via MAC `0x0001`; the TRMs do not state the value.
 
 ## Service operations
 
-`service unseal --allow-write --key-file key.txt` (two words, first word
-first) and `service seal`. DataFlash operations are not implemented for this
+- `service unseal --allow-write --key default`: try the factory default (one attempt)
+- `service unseal --allow-write --key "1234 ABCD"` or `--key-file key.txt`:
+  your pack's key (two words, first word first)
+- `service full-access --allow-write --key default` (or your key): from
+  unsealed to full access
+- `service seal`
+
+After a rejected key, wait at least 4 s before trying again. DataFlash operations are not implemented for this
 family yet (its DataFlash is accessed through `0x44` at addresses `0x4000`+).

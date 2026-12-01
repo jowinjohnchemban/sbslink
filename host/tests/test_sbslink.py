@@ -94,6 +94,25 @@ class BridgeTests(unittest.TestCase):
             b.read_word(0x09)
         self.assertEqual(cm.exception.code, "PORT")
 
+    def test_default_key_bq40z_documented(self):
+        import argparse
+        a = argparse.Namespace(key="default", key_file=None)
+        text = ti_common.resolve_key(a, ti_bq40z.DEFAULT_KEYS, "unseal", "")
+        self.assertEqual(ti_common.parse_two_word_key(text), (0x0414, 0x3672))
+        text = ti_common.resolve_key(a, ti_bq40z.DEFAULT_KEYS, "full-access", "")
+        self.assertEqual(ti_common.parse_two_word_key(text), (0xFFFF, 0xFFFF))
+
+    def test_no_default_key_without_documentation(self):
+        import argparse
+        a = argparse.Namespace(key="default", key_file=None)
+        with self.assertRaises(SystemExit):  # bq20z/bq30z TRMs print no default key
+            ti_common.resolve_key(a, {}, "unseal", "")
+
+    def test_explicit_key_text(self):
+        import argparse
+        a = argparse.Namespace(key="1234 abcd", key_file=None)
+        self.assertEqual(ti_common.resolve_key(a, {}, "unseal", ""), "1234 abcd")
+
     def test_wait_finds_gauge(self):
         import argparse
         from sbslink.cli import cmd_wait

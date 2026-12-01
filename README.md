@@ -36,9 +36,11 @@ PC: sbslink (Python)  ⇄  USB serial  ⇄  ESP32: sbslink-bridge  ⇄  SMBus  �
   bridge writes without these is an allowlisted set of documented
   ManufacturerAccess *read queries* (chip ID, status). Seal, FET and reset
   codes are refused ([details](docs/bridge-protocol.md)).
-- No unlock keys are included and the tool does not guess or brute-force
-  them. Unsealing needs the pack's own key from its manufacturer or an
-  authorized service source.
+- Keys: the only built-in keys are factory defaults that TI prints in its
+  public reference manuals (`--key default`, where the manual has one). OEMs
+  normally change them, so branded packs need their own key from the
+  manufacturer or an authorized service source. The tool never guesses or
+  brute-forces keys and ships no leaked OEM keys.
 - Gauge flags (permanent failure, alarms, cycle count) often exist for safety
   reasons. Investigate *why* a flag is set before changing anything. Do not
   misrepresent a serviced pack's history when selling it.

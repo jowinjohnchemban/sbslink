@@ -281,7 +281,9 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("service", help="state-changing operations (gated)")
     s.add_argument("op", help="operation; depends on --chip (see 'sbslink chips')")
     s.add_argument("--allow-write", action="store_true")
-    s.add_argument("--key-file", help="file with 32 hex chars (unseal)")
+    s.add_argument("--key", help="unseal/full-access key as text, or 'default' for the factory "
+                                 "default printed in the chip's TRM (where one exists)")
+    s.add_argument("--key-file", help="file holding the key (keeps it out of shell history)")
     s.add_argument("--row", type=int, default=21, help="DataFlash row for df-read")
     s.set_defaults(fn=cmd_service)
     return p

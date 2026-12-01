@@ -17,7 +17,7 @@ from pathlib import Path
 from ..bridge import Bridge
 from ..sbs import Reg
 from . import ChipFamily, ServiceOp
-from .ti_common import MAC_STATUS_ALL, mac_read_data, security_mode_32
+from .ti_common import MAC_STATUS_ALL, mac_read_data, resolve_key, security_mode_32
 
 # ---------------------------------------------------------------------------
 # Registers
@@ -136,9 +136,11 @@ def lifetime_data_reset(bridge: Bridge) -> None:
 # CLI service operations
 # ---------------------------------------------------------------------------
 def _op_unseal(bridge: Bridge, a) -> str:
-    if not a.key_file:
-        raise SystemExit("--key-file required (16-byte key as 32 hex chars)")
-    key = bytes.fromhex(Path(a.key_file).read_text().strip())
+    # SLUU852A prints no default key, so there is no 'default'.
+    text = resolve_key(a, {}, "unseal", "16-byte key as 32 hex chars")
+    key = bytes.fromhex(text.strip().replace(" ", ""))
+    if len(key) != 16:
+        raise SystemExit("key must be 16 bytes (32 hex chars)")
     return "unsealed" if unseal(bridge, key) else "still sealed - key rejected"
 
 
@@ -164,7 +166,7 @@ def _op_lt_reset(bridge: Bridge, a) -> str:
 
 
 SERVICE_OPS = {
-    "unseal": ServiceOp("unseal with the 128-bit key in --key-file (one SHA-1 attempt)", _op_unseal,
+    "unseal": ServiceOp("unseal with the 128-bit key from --key or --key-file (one SHA-1 attempt)", _op_unseal,
                         needs_unsealed=False),
     "seal": ServiceOp("seal the gauge (ManufacturerAccess 0x0030)", _op_seal, needs_unsealed=False),
     "df-read": ServiceOp("select and read one DataFlash row (--row; selecting is a MAC write)", _op_df_read),

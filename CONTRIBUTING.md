@@ -12,9 +12,11 @@ chip families backed by documentation**.
   must cite a datasheet or technical reference (document number and section).
   If you can't cite it, don't add it. Community sources (forums) may be used
   for hints only and must be labelled as such.
-- **No keys, no guessing.** Don't contribute unseal/full-access keys, key
-  lists or brute-force logic. Service operations take a user-supplied key and
-  make one attempt.
+- **No leaked keys, no guessing.** The only keys accepted are factory
+  defaults printed in the chip vendor's own public manual, cited like any
+  other value. Don't contribute OEM keys, key lists or brute-force logic.
+  Service operations make one attempt with the key the user supplies (or the
+  documented default).
 - **Read-only by default.** Anything that changes gauge state must stay
   behind the existing gates: firmware build option, runtime `ARM`,
   `--allow-write` and typed confirmation. The GUI stays read-only.

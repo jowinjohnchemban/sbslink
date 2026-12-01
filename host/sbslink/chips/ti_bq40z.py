@@ -15,19 +15,26 @@ Facts used here:
     ManufacturerData (0x23).
   - CellVoltage4..1 at 0x3C..0x3F, readable sealed.
   - DeviceType is returned via MAC 0x0001; the TRMs do not state the value.
+  - Factory-default keys (SLUUCH2 16.1.33 Security Keys; SLUUAQ3A 13.1.29):
+    UNSEAL 0x0414 0x3672, FULL ACCESS 0xFFFF 0xFFFF.
+    TI recommends changing them, and OEM packs normally do.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from ..bridge import Bridge
 from ..sbs import Reg
 from . import ChipFamily, ServiceOp
-from .ti_common import (MAC_STATUS_ALL, mac_read_block_access, seal, security_mode_32,
-                        unseal_two_word)
+from .ti_common import (MAC_STATUS_ALL, mac_read_block_access, resolve_key, seal,
+                        security_mode_32, unseal_two_word)
 
 SEAL_DEVICE = 0x0030
+
+DEFAULT_KEYS = {  # (key text, citation): factory defaults printed in the TRMs
+    "unseal": ("0414 3672", "SLUUCH2 16.1.33 / SLUUAQ3A 13.1.29"),
+    "full-access": ("FFFF FFFF", "SLUUCH2 16.1.33 / SLUUAQ3A 13.1.29"),
+}
+KEY_HINT = "two 16-bit words, first word first, e.g. '1234 ABCD'; or 'default'"
 
 TELEMETRY = [
     Reg("cell1_voltage", 0x3F, "u16", "mV"),
@@ -57,10 +64,14 @@ def is_unsealed(bridge: Bridge) -> bool:
 
 
 def _op_unseal(bridge: Bridge, a) -> str:
-    if not a.key_file:
-        raise SystemExit("--key-file required: two 16-bit words, first word first (e.g. '1234 ABCD')")
-    ok = unseal_two_word(bridge, Path(a.key_file).read_text(), is_unsealed)
+    ok = unseal_two_word(bridge, resolve_key(a, DEFAULT_KEYS, "unseal", KEY_HINT), is_unsealed)
     return "unsealed" if ok else "still sealed - key rejected (wait 4 s before any retry)"
+
+
+def _op_full_access(bridge: Bridge, a) -> str:
+    key = resolve_key(a, DEFAULT_KEYS, "full-access", KEY_HINT)
+    ok = unseal_two_word(bridge, key, lambda b: security_mode(b) == "FULL ACCESS")
+    return "full access" if ok else "not in full access - key rejected (wait 4 s before any retry)"
 
 
 def _op_seal(bridge: Bridge, a) -> str:
@@ -79,8 +90,10 @@ FAMILY = ChipFamily(
     security_mode=security_mode,
     is_unsealed=is_unsealed,
     service_ops={
-        "unseal": ServiceOp("unseal with the two-word key in --key-file (one attempt; ManufacturerAccess)",
-                            _op_unseal, needs_unsealed=False),
+        "unseal": ServiceOp("unseal with a two-word key: --key, --key-file, or --key default "
+                            "(TRM factory default; one attempt)", _op_unseal, needs_unsealed=False),
+        "full-access": ServiceOp("unsealed -> full access with a two-word key (--key/--key-file/"
+                                 "--key default; one attempt)", _op_full_access),
         "seal": ServiceOp("seal the gauge (MAC 0x0030 SealDevice)", _op_seal),
     },
     device_types={

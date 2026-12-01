@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 import time
+from pathlib import Path
 
 from ..bridge import Bridge, BridgeError
 
@@ -104,6 +105,28 @@ def parse_two_word_key(text: str) -> tuple[int, int]:
     if len(digits) != 2:
         raise ValueError("key must be two 16-bit words, e.g. '1234 ABCD' (first word first)")
     return int(digits[0], 16), int(digits[1], 16)
+
+
+def resolve_key(a, defaults: dict[str, tuple[str, str]], which: str, hint: str) -> str:
+    """Key text for a service op: --key <text>, --key default, or --key-file <path>.
+
+    `defaults` maps a key name to (key text, citation). It holds only factory
+    defaults printed in the family's TI reference manual; OEMs normally change
+    them, so a default being rejected is the expected outcome on most packs.
+    """
+    key = getattr(a, "key", None)
+    if key and key.lower() == "default":
+        if which not in defaults:
+            raise SystemExit(f"no documented default {which} key for this chip family; "
+                             f"use --key or --key-file ({hint})")
+        text, source = defaults[which]
+        print(f"Using the documented factory-default {which} key ({source}).")
+        return text
+    if key:
+        return key
+    if getattr(a, "key_file", None):
+        return Path(a.key_file).read_text()
+    raise SystemExit(f"--key or --key-file required ({hint})")
 
 
 def unseal_two_word(bridge: Bridge, key_text: str, check) -> bool:
