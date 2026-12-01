@@ -1,0 +1,56 @@
+name: Release
+
+# Push a tag like v0.2.0 to build the bridge firmware and publish a GitHub
+# release with ready-to-flash binaries.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build firmware
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v6.1.1
+          target: esp32
+          path: firmware/sbslink-bridge
+          command: idf.py build && idf.py merge-bin -o sbslink-bridge-esp32.bin
+
+      - name: Collect assets
+        run: |
+          mkdir dist
+          B=firmware/sbslink-bridge/build
+          sudo cp $B/sbslink-bridge-esp32.bin dist/sbslink-bridge-${GITHUB_REF_NAME}-esp32-merged.bin
+          sudo cp $B/sbslink_bridge.bin dist/sbslink-bridge-${GITHUB_REF_NAME}-esp32-app.bin
+          sudo cp $B/bootloader/bootloader.bin dist/bootloader.bin
+          sudo cp $B/partition_table/partition-table.bin dist/partition-table.bin
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          ls -l dist
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          body: |
+            ## Flash the bridge (ESP32 DevKit)
+
+            Download `sbslink-bridge-${{ github.ref_name }}-esp32-merged.bin` and flash it at offset `0x0`:
+
+            ```
+            pip install esptool
+            esptool --chip esp32 --port <PORT> write-flash 0x0 sbslink-bridge-${{ github.ref_name }}-esp32-merged.bin
+            ```
+
+            Or, in Chrome/Edge without installing anything: https://espressif.github.io/esptool-js/
+            (connect, set Flash Address to `0x0`, select the merged `.bin`, Program).
+
+            The default build is **read-only**: SMBus writes are disabled (`CONFIG_SBSLINK_ENABLE_WRITES=n`);
+            only the documented ManufacturerAccess read queries are allowed. See README for the host tool.
