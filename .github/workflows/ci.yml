@@ -21,8 +21,8 @@ jobs:
       run:
         working-directory: host
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
       - name: Install
@@ -42,7 +42,7 @@ jobs:
     name: Bridge firmware (ESP-IDF v6.1.1)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build
         uses: espressif/esp-idf-ci-action@v1
         with:
@@ -50,7 +50,7 @@ jobs:
           target: esp32
           path: firmware/sbslink-bridge
           command: idf.py build && idf.py merge-bin -o sbslink-bridge-esp32.bin
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: sbslink-bridge-esp32
           path: |

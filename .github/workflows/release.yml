@@ -28,7 +28,7 @@ jobs:
       label: ${{ steps.m.outputs.label }}
       stable: ${{ steps.m.outputs.stable }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: m
         run: |
           SHA=${GITHUB_SHA::7}
@@ -48,7 +48,7 @@ jobs:
     needs: meta
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Stamp build label
         run: echo "${{ needs.meta.outputs.label }}" > firmware/sbslink-bridge/version.txt
@@ -72,7 +72,7 @@ jobs:
           sudo cp $B/partition_table/partition-table.bin out/partition-table.bin
           sudo chown -R $USER out
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: firmware
           path: out/*
@@ -96,8 +96,8 @@ jobs:
     env:
       SBSLINK_COMMIT: ${{ needs.meta.outputs.sha }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
 
@@ -117,7 +117,7 @@ jobs:
           "$cli" --version
           "$cli" --version | grep -q "build $SBSLINK_COMMIT"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: apps-${{ matrix.suffix }}
           path: host/out/*
@@ -133,7 +133,7 @@ jobs:
       SHA: ${{ needs.meta.outputs.sha }}
       STABLE: ${{ needs.meta.outputs.stable }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
