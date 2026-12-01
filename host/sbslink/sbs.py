@@ -19,7 +19,7 @@ TEMP_RAW_MAX = 3731  # +100 C
 class Reg:
     name: str
     cmd: int
-    kind: str            # "u16" | "s16" | "str" | "hex"
+    kind: str            # "u16" | "s16" | "x16" (hex word) | "str" | "hex" (block)
     unit: str = ""
     note: str = ""
 
@@ -58,7 +58,7 @@ INFO = [
 
 def read_reg(bridge: Bridge, reg: Reg):
     """Return (value, raw) or raise BridgeError. raw is int or bytes."""
-    if reg.kind in ("u16", "s16"):
+    if reg.kind in ("u16", "s16", "x16"):
         raw = bridge.read_word(reg.cmd)
         value = raw - 0x10000 if reg.kind == "s16" and raw & 0x8000 else raw
         return value, raw

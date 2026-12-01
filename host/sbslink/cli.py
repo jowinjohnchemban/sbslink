@@ -1,6 +1,6 @@
 """sbslink command line.
 
-  sbslink ports | chips | gui | ping | scan | status | dump | log | read | shell | service ...
+  sbslink ports | chips | gui | ping | scan | detect | status | dump | log | read | shell | service ...
 
 Standard SBS commands work on any gauge. --chip adds a chip family's extra
 registers, security state and service operations (see 'sbslink chips').
@@ -20,6 +20,7 @@ from pathlib import Path
 
 from .bridge import Bridge, BridgeError
 from .chips import FAMILIES, ChipFamily, get_family
+from .detect import Detection, detect
 from .readout import KNOWN_USB_VIDS, csv_columns, dump, list_ports, read_all, sample, telemetry_regs
 
 LOG_DIR = Path(os.environ.get("SBSLINK_LOG_DIR", "logs"))
@@ -67,7 +68,27 @@ def cmd_scan(b: Bridge, a) -> None:
 def cmd_chips() -> None:
     for f in FAMILIES.values():
         ops = ", ".join(f.service_ops) or "none"
-        print(f"{f.key:<10} {f.title}\n{'':<10} source: {f.source}\n{'':<10} service ops: {ops}\n")
+        pad = " " * 11
+        print(f"{f.key:<10} {f.title}\n{pad}parts: {f.parts}\n{pad}source: {f.source}\n"
+              f"{pad}service ops: {ops}\n")
+    print("auto       detect the family on connect (sbslink detect --query)")
+
+
+def print_detection(d: Detection) -> None:
+    for k, v in d.strings.items():
+        print(f"  {k:<22} {v!r}")
+    for line in d.evidence:
+        print(f"  - {line}")
+    if d.firmware:
+        print(f"  firmware version       {d.firmware}")
+    print(f"Result: {d.summary()}")
+
+
+def cmd_detect(b: Bridge, a) -> None:
+    d = detect(b, query=a.query)
+    print_detection(d)
+    if not a.query and d.confidence in ("none", "low"):
+        print("Tip: add --query to send the documented DeviceType query (a ManufacturerAccess read request).")
 
 
 def cmd_status(b: Bridge, a) -> None:
@@ -76,7 +97,7 @@ def cmd_status(b: Bridge, a) -> None:
 
 def cmd_dump(b: Bridge, a) -> None:
     data = dump(b, a.chip)
-    for section in ("info", "telemetry", "chip_status"):
+    for section in ("info", "telemetry", "chip_status", "mac_status"):
         if section in data:
             print(f"[{section}]")
             print_table(data[section])
@@ -183,7 +204,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--addr", default="0B", help="gauge 7-bit address, hex (default 0B)")
     p.add_argument("--trace", help="append every bridge line to this file")
     p.add_argument("--chip", default=os.environ.get("SBSLINK_CHIP", "sbs"),
-                   help="chip family (default: $SBSLINK_CHIP or 'sbs'); list with 'sbslink chips'")
+                   help="chip family or 'auto' (default: $SBSLINK_CHIP or 'sbs'); list with 'sbslink chips'")
     sub = p.add_subparsers(dest="command", required=True)
 
     sub.add_parser("ports", help="list serial ports (no bridge needed)")
@@ -191,6 +212,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("gui", help="open the desktop GUI")
     sub.add_parser("ping", help="check the bridge").set_defaults(fn=cmd_ping)
     sub.add_parser("scan", help="list ACKing bus addresses").set_defaults(fn=cmd_scan)
+
+    s = sub.add_parser("detect", help="identify the gauge chip family")
+    s.add_argument("--query", action="store_true",
+                   help="also send the documented DeviceType query (ManufacturerAccess read request)")
+    s.set_defaults(fn=cmd_detect)
     sub.add_parser("status", help="read telemetry once").set_defaults(fn=cmd_status)
 
     s = sub.add_parser("dump", help="read everything readable, save JSON")
@@ -235,7 +261,8 @@ def main(argv: list[str] | None = None) -> None:
         from .gui import main as gui_main
         gui_main()
         return
-    a.chip = get_family(a.chip)
+    auto = a.chip == "auto"
+    a.chip = FAMILIES["sbs"] if auto else get_family(a.chip)
     port = a.port or detect_port()
     trace = None
     if a.trace:
@@ -245,6 +272,12 @@ def main(argv: list[str] | None = None) -> None:
         with Bridge(port, a.baud, trace=trace) as b:
             if a.addr.upper() != "0B":
                 b.set_address(int(a.addr, 16))
+            if auto and a.command != "detect":
+                d = detect(b, query=True)
+                if d.family and d.confidence in ("medium", "high"):
+                    a.chip = FAMILIES[d.family]
+                print(f"[auto] {d.summary()}" + ("" if a.chip.key != "sbs" or not d.family
+                                                 else "; confidence too low, using sbs"), file=sys.stderr)
             a.fn(b, a)
     except BridgeError as e:
         sys.exit(f"bridge error: {e}")

@@ -6,7 +6,8 @@ Run from host/:  python -m unittest discover -s tests
 import unittest
 
 from sbslink import sbs
-from sbslink.chips import FAMILIES, get_family, ti_bq30z
+from sbslink.chips import FAMILIES, get_family, ti_bq20z, ti_bq30z, ti_bq40z, ti_common
+from sbslink.detect import detect
 from sbslink.bridge import Bridge, BridgeError
 
 
@@ -98,8 +99,7 @@ class BridgeTests(unittest.TestCase):
 
 class ChipFamilyTests(unittest.TestCase):
     def test_registry(self):
-        self.assertIn("sbs", FAMILIES)
-        self.assertIn("ti-bq30z", FAMILIES)
+        self.assertEqual(set(FAMILIES), {"sbs", "ti-bq20z", "ti-bq30z", "ti-bq40z"})
         with self.assertRaises(SystemExit):
             get_family("nope")
 
@@ -117,6 +117,77 @@ class ChipFamilyTests(unittest.TestCase):
         self.assertEqual(set(ops), {"unseal", "seal", "df-read", "reset-cycles", "lt-reset"})
         self.assertFalse(ops["unseal"].needs_unsealed)
         self.assertTrue(ops["reset-cycles"].needs_unsealed)
+
+
+class TiFamilyTests(unittest.TestCase):
+    def test_seal_codes_per_family(self):
+        # MAC 0x0020 is SealDevice on bq20z/bq3050 but DischargeFETToggle on bq40z:
+        # guard against ever mixing them up.
+        self.assertEqual(ti_bq20z.SEAL_DEVICE, 0x0020)
+        self.assertEqual(ti_bq40z.SEAL_DEVICE, 0x0030)
+        self.assertEqual(ti_bq30z.MAC_SEAL_DEVICE, 0x0030)
+
+    def test_sec_from_status16(self):
+        self.assertEqual(ti_common.sec_from_status16(0x2000), "SEALED")
+        self.assertEqual(ti_common.sec_from_status16(0x4000), "UNSEALED")
+        self.assertEqual(ti_common.sec_from_status16(0x0000), "FULL ACCESS")
+
+    def test_parse_two_word_key(self):
+        for text in ("1234 ABCD", "0x1234,0xABCD", "1234ABCD\n"):
+            self.assertEqual(ti_common.parse_two_word_key(text), (0x1234, 0xABCD))
+        with self.assertRaises(ValueError):
+            ti_common.parse_two_word_key("123")
+
+    def test_bq20z_security_via_mac_when_sealed(self):
+        b = make_bridge({"RW 54": "ERR NACK x", "MQ 0054": "OK", "RW 00": "OK 2000"})
+        self.assertEqual(ti_bq20z.security_mode(b), "SEALED")
+
+    def test_bq40z_security_via_mac_block_access(self):
+        # 0x44 reply: echo 54 00, then OperationStatus LE with SEC bits 9:8 = 0,1
+        b = make_bridge({"RB 54": "ERR NACK x", "MQ 0054": "OK", "RB 44": "OK 06 540000010000"})
+        self.assertEqual(ti_bq40z.security_mode(b), "UNSEALED")
+
+    def test_bq30z_security_via_mac_data(self):
+        b = make_bridge({"RB 54": "ERR NACK x", "MQ 0054": "OK", "RB 23": "OK 04 00030000"})
+        self.assertEqual(ti_bq30z.security_mode(b), "SEALED")
+
+
+GAUGE_PRESENT = {"RW 09": "OK 2CAE", "RB 20": "OK 03 534D50"}
+
+
+class DetectTests(unittest.TestCase):
+    def run_detect(self, extra, query=True):
+        return detect(make_bridge({**GAUGE_PRESENT, **extra}), query=query)
+
+    def test_no_gauge(self):
+        d = detect(make_bridge({"RW 09": "ERR NACK x"}), query=True)
+        self.assertIsNone(d.family)
+
+    def test_bq40z_by_block_access_echo(self):
+        d = self.run_detect({"MQ 0001": "OK", "MQ 0002": "OK", "RB 44": "OK 04 01000045"})
+        self.assertEqual((d.family, d.device_type, d.confidence), ("ti-bq40z", 0x4500, "high"))
+
+    def test_bq30z_by_manufacturer_data(self):
+        d = self.run_detect({"MQ 0001": "OK", "MQ 0002": "OK", "RB 44": "ERR NACK x", "RB 23": "OK 02 5005"})
+        self.assertEqual((d.family, d.device_type, d.confidence), ("ti-bq30z", 0x0550, "medium"))
+
+    def test_bq20z_by_mac_word(self):
+        d = self.run_detect({"MQ 0001": "OK", "MQ 0002": "OK", "RB 44": "ERR NACK x",
+                             "RB 23": "ERR NACK x", "RW 00": "OK 0400"})
+        self.assertEqual((d.family, d.device_type, d.confidence), ("ti-bq20z", 0x0400, "high"))
+
+    def test_passive_only_word_status_suggests_bq20z(self):
+        d = self.run_detect({"RB 54": "ERR BADLEN x", "RW 54": "OK 0000"}, query=False)
+        self.assertEqual((d.family, d.confidence), ("ti-bq20z", "low"))
+
+    def test_passive_sealed_is_inconclusive(self):
+        d = self.run_detect({"RB 54": "ERR NACK x", "RW 54": "ERR NACK x"}, query=False)
+        self.assertIsNone(d.family)
+
+    def test_old_bridge_without_mq(self):
+        d = self.run_detect({"RB 54": "ERR NACK x", "RW 54": "ERR NACK x"})  # MQ -> ERR SYNTAX
+        self.assertIsNone(d.family)
+        self.assertTrue(any("bridge v2" in e for e in d.evidence))
 
 
 if __name__ == "__main__":

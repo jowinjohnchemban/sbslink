@@ -30,6 +30,8 @@ def fmt(reg: Reg, value, raw) -> str:
         return repr(value)
     if reg.kind == "hex":
         return f"0x{value:0{len(raw) * 2}X} ({len(raw)} bytes)"
+    if reg.kind == "x16":
+        return f"0x{raw:04X}"
     return f"{value} {reg.unit}  (raw 0x{raw:04X})"
 
 
@@ -75,6 +77,20 @@ def csv_columns(regs: list[Reg]) -> list[str]:
     return ["time", "elapsed_s"] + [r.name for r in regs] + ["temperature_c", "battery_flags", "errors"]
 
 
+def read_mac_status(bridge: Bridge, chip: ChipFamily) -> dict:
+    """Status via ManufacturerAccess queries; on TI gauges these work while sealed."""
+    out = {}
+    for name, sub in chip.mac_status.items():
+        try:
+            data = chip.mac_read(bridge, sub)
+            value = int.from_bytes(data, "little") if data else 0
+            out[name] = {"cmd": f"MAC 0x{sub:04X}", "value": value, "raw": data.hex(),
+                         "text": f"0x{value:0{max(len(data), 1) * 2}X} ({len(data)} bytes)"}
+        except BridgeError as e:
+            out[name] = {"cmd": f"MAC 0x{sub:04X}", "error": str(e)}
+    return out
+
+
 def dump(bridge: Bridge, chip: ChipFamily) -> dict:
     data = {
         "timestamp": datetime.now().isoformat(timespec="seconds"),
@@ -85,6 +101,8 @@ def dump(bridge: Bridge, chip: ChipFamily) -> dict:
     }
     if chip.status:
         data["chip_status"] = read_all(bridge, chip.status)
+    if chip.mac_status and chip.mac_read:
+        data["mac_status"] = read_mac_status(bridge, chip)
     if chip.security_mode:
         data["security_mode"] = chip.security_mode(bridge)
     return data

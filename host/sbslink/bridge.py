@@ -106,6 +106,14 @@ class Bridge:
             raise BridgeError("BADLEN", f"expected {n} bytes, got {len(data)}")
         return data
 
+    def mac_query(self, sub: int) -> None:
+        """Write an allowlisted read-only ManufacturerAccess query (bridge v2+).
+
+        The bridge only accepts documented TI query subcommands (0x0001-0x0003,
+        0x0050-0x0057); read the answer with read_word/read_block afterwards.
+        """
+        self.command(f"MQ {sub:04X}")
+
     # Writes: the firmware rejects these unless built with writes enabled and ARMed.
     def arm(self) -> None:
         self.command("ARM")

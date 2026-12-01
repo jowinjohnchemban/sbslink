@@ -23,6 +23,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from .bridge import Bridge, BridgeError
 from .chips import FAMILIES, get_family
+from .detect import detect
 from .readout import KNOWN_USB_VIDS, csv_columns, dump, list_ports, read_all, telemetry_regs
 from .sbs import battery_status_flags, temperature_c
 
@@ -129,7 +130,9 @@ class App(tk.Tk):
 
         self.connected = False
         self.polling = False
-        self.chip = get_family(os.environ.get("SBSLINK_CHIP", "sbs"))
+        chip_env = os.environ.get("SBSLINK_CHIP", "auto")
+        self.auto_chip = chip_env == "auto"
+        self.chip = FAMILIES["sbs"] if self.auto_chip else get_family(chip_env)
         self.design_capacity: int | None = None
         self.start_time = time.monotonic()
         self.history: dict[str, deque] = {}
@@ -161,8 +164,8 @@ class App(tk.Tk):
         self.port_box.pack(side="left", padx=(4, 2))
         ttk.Button(bar, text="↻", width=3, command=self.refresh_ports).pack(side="left")
         ttk.Label(bar, text="Chip").pack(side="left", padx=(14, 0))
-        self.chip_var = tk.StringVar(value=self.chip.key)
-        chip_box = ttk.Combobox(bar, textvariable=self.chip_var, values=list(FAMILIES), width=10,
+        self.chip_var = tk.StringVar(value="auto" if self.auto_chip else self.chip.key)
+        chip_box = ttk.Combobox(bar, textvariable=self.chip_var, values=["auto", *FAMILIES], width=10,
                                 state="readonly")
         chip_box.pack(side="left", padx=4)
         chip_box.bind("<<ComboboxSelected>>", lambda e: self.on_chip_change())
@@ -340,7 +343,12 @@ class App(tk.Tk):
             self.port_var.set((known or labels)[0])
 
     def on_chip_change(self) -> None:
-        self.chip = get_family(self.chip_var.get())
+        self.auto_chip = self.chip_var.get() == "auto"
+        if not self.auto_chip:
+            self._set_chip(get_family(self.chip_var.get()))
+
+    def _set_chip(self, chip) -> None:
+        self.chip = chip
         self.table.delete(*self.table.get_children())
         self._update_chart_fields()
 
@@ -355,13 +363,16 @@ class App(tk.Tk):
         self.status_var.set(f"Connecting to {port}…")
         self.connect_btn.configure(state="disabled")
 
+        auto = self.auto_chip
+
         def job(w: Worker):
             w.bridge = Bridge(port)
             try:
                 design = w.bridge.read_word(0x18)
             except BridgeError:
                 design = None
-            return w.bridge.info, design
+            detection = detect(w.bridge, query=True) if auto else None
+            return w.bridge.info, design, detection
 
         def done(result, error):
             self.connect_btn.configure(state="normal")
@@ -369,11 +380,18 @@ class App(tk.Tk):
                 self.status_var.set("Disconnected")
                 messagebox.showerror("SBSLink", f"Could not connect on {port}:\n{error}")
                 return
-            info, self.design_capacity = result
+            info, self.design_capacity, detection = result
+            if detection is not None:
+                use = detection.family if detection.confidence in ("medium", "high") else "sbs"
+                self._set_chip(FAMILIES[use or "sbs"])
+                self._console_print(f"auto-detect: {detection.summary()}")
+                for line in detection.evidence:
+                    self._console_print(f"  - {line}")
             self.connected = True
             self.start_time = time.monotonic()
             self.history.clear()
-            self.status_var.set(f"{port}: {info}" + ("" if self.design_capacity else "  (no gauge answering)"))
+            self.status_var.set(f"{port}: {info}  chip: {self.chip.key}"
+                                + ("" if self.design_capacity else "  (no gauge answering)"))
             self._set_connected_ui(True)
             self._console_print(f"connected: {info}")
 
@@ -497,7 +515,7 @@ class App(tk.Tk):
                 return
             self.last_dump = data
             self.info_tree.delete(*self.info_tree.get_children())
-            for section in ("info", "telemetry", "chip_status"):
+            for section in ("info", "telemetry", "chip_status", "mac_status"):
                 if section not in data:
                     continue
                 parent = self.info_tree.insert("", "end", text=section, open=True)

@@ -1,8 +1,10 @@
-"""TI bq30z / bq40z gauge family (e.g. bq30z55, bq40z50, OEM parts such as BQ30472).
+"""TI bq30z family (bq30z50, bq30z55, OEM parts such as the BQ30472).
 
 Source: bq30z50-R1/bq30z55-R1 Technical Reference (SLUU852A); "TRM x.y" refers
-to its sections. DataFlash layout is verified for bq30z50/55 firmware only.
-State-changing operations are UNTESTED on hardware. See docs/gauges/ti-bq30z.md.
+to its sections. Unlike the bq20z and bq40z families, this family unseals with
+a SHA-1 challenge/response (TRM 10.5). DataFlash layout is verified for
+bq30z50/55 firmware only. State-changing operations are UNTESTED on hardware.
+See docs/gauges/ti-bq30z.md.
 """
 
 from __future__ import annotations
@@ -12,9 +14,10 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from ..bridge import Bridge, BridgeError
+from ..bridge import Bridge
 from ..sbs import Reg
 from . import ChipFamily, ServiceOp
+from .ti_common import MAC_STATUS_ALL, mac_read_data, security_mode_32
 
 # ---------------------------------------------------------------------------
 # Registers
@@ -49,21 +52,12 @@ MAC_DF_ROW_BASE = 0x0100          # TRM 11.1.56: 0x01yy selects row yy
 DF_ROW_SIZE = 32
 DF_ADDR_CYCLE_COUNT = 679 + 16    # SBS Configuration:Data + 16 -> row 21, bytes 23..24
 
-SEC_MODES = {0b11: "SEALED", 0b01: "UNSEALED", 0b10: "FULL ACCESS", 0b00: "RESERVED"}
-
-
 # ---------------------------------------------------------------------------
 # Security state
 # ---------------------------------------------------------------------------
 def security_mode(bridge: Bridge) -> str:
-    """OperationStatus SEC1,SEC0 (bits 9:8). NACK while sealed -> SEALED (inferred)."""
-    try:
-        raw = bridge.read_block(OPERATION_STATUS)
-    except BridgeError:
-        return "SEALED (inferred: OperationStatus not readable)"
-    if len(raw) < 2:
-        return "UNKNOWN"
-    return SEC_MODES[(int.from_bytes(raw[:2], "little") >> 8) & 0b11]
+    """OperationStatus SEC1,SEC0 (bits 9:8): SBS 0x54 when unsealed, else MAC 0x0054 (TRM 11.1.40)."""
+    return security_mode_32(bridge, mac_read_data)
 
 
 def is_unsealed(bridge: Bridge) -> bool:
@@ -181,10 +175,13 @@ SERVICE_OPS = {
 
 FAMILY = ChipFamily(
     key="ti-bq30z",
-    title="TI bq30z / bq40z family (bq30z55, bq40z50, OEM variants such as BQ30472)",
+    title="TI bq30z family (SHA-1 unseal)",
+    parts="bq30z50, bq30z55, OEM variants such as the BQ30472 (Dell)",
     source="TI SLUU852A (bq30z50-R1/bq30z55-R1 Technical Reference)",
     telemetry=TELEMETRY,
     status=STATUS,
+    mac_status=dict(MAC_STATUS_ALL),   # TRM 11.1.36-11.1.43, data on ManufacturerData (0x23)
+    mac_read=mac_read_data,
     security_mode=security_mode,
     is_unsealed=is_unsealed,
     service_ops=SERVICE_OPS,
