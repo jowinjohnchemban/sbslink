@@ -1,8 +1,8 @@
 // SBSLink bridge - ESP32 USB-serial <-> SMBus bridge for a smart battery gauge.
 //
 // The ESP32 only moves raw SMBus transactions; all decoding, logging and
-// investigation logic lives on the PC (host/ (sbslink)). Flash once, iterate
-// on the PC. Protocol: docs/bridge-protocol.md.
+// investigation logic lives in the sbslink host tool (host/). Flash once,
+// iterate on the PC. Protocol: docs/bridge-protocol.md.
 //
 // Writes are compiled in only with CONFIG_SBSLINK_ENABLE_WRITES=y and, even
 // then, are rejected until the PC sends ARM (reset or DISARM clears it).
@@ -19,11 +19,18 @@
 #include "freertos/task.h"
 #include "sdkconfig.h"
 
+#include "esp_timer.h"
+#include "led.h"
 #include "smbus.h"
 
 #define BRIDGE_VERSION "1"
 #define DEFAULT_ADDR   0x0B
 #define LINE_LEN       96
+
+#define LED_OK_MS        25    // short flash: request answered OK
+#define LED_ERR_MS       250   // long flash: ERR reply
+#define LED_HEARTBEAT_MS 2000  // idle blip interval
+#define LED_BLIP_MS      15
 
 #if CONFIG_SBSLINK_INTERNAL_PULLUPS
 #define INTERNAL_PULLUPS true
@@ -39,6 +46,7 @@
 
 static uint8_t s_addr = DEFAULT_ADDR;
 static bool s_armed;
+static bool s_last_reply_err;
 
 // ---------------------------------------------------------------------------
 // Reply helpers - every reply is exactly one line starting with OK or ERR
@@ -46,6 +54,7 @@ static bool s_armed;
 static void reply(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void reply(const char *fmt, ...)
 {
+    s_last_reply_err = strncmp(fmt, "ERR", 3) == 0;
     va_list ap;
     va_start(ap, fmt);
     vprintf(fmt, ap);
@@ -158,6 +167,7 @@ static void handle_line(char *line)
     } else if (!strcmp(cmd, "ARM") && argc == 1) {
 #if CONFIG_SBSLINK_ENABLE_WRITES
         s_armed = true;
+        led_set_armed(true);
         reply("OK ARMED");
 #else
         reply("ERR WRITES_DISABLED firmware built without CONFIG_SBSLINK_ENABLE_WRITES");
@@ -165,6 +175,7 @@ static void handle_line(char *line)
 
     } else if (!strcmp(cmd, "DISARM") && argc == 1) {
         s_armed = false;
+        led_set_armed(false);
         reply("OK DISARMED");
 
     } else if (!strcmp(cmd, "WW") && argc == 3 && parse_hex(argv[1], 0xFF, &a) &&
@@ -199,16 +210,26 @@ void app_main(void)
     ESP_ERROR_CHECK(uart_driver_install(UART_NUM_0, 512, 0, 0, NULL, 0));
     ESP_ERROR_CHECK(smbus_init(CONFIG_SBSLINK_SDA_GPIO, CONFIG_SBSLINK_SCL_GPIO,
                                CONFIG_SBSLINK_SMBUS_HZ, INTERNAL_PULLUPS, DEFAULT_ADDR));
+    led_init(CONFIG_SBSLINK_LED_GPIO);
+    led_boot_blink();
 
-    printf("# sbslink-bridge v" BRIDGE_VERSION " SDA=%d SCL=%d %dHz writes=" WRITES_STATE "\n",
-           CONFIG_SBSLINK_SDA_GPIO, CONFIG_SBSLINK_SCL_GPIO, CONFIG_SBSLINK_SMBUS_HZ);
+    printf("# sbslink-bridge v" BRIDGE_VERSION " SDA=%d SCL=%d %dHz LED=%d writes=" WRITES_STATE "\n",
+           CONFIG_SBSLINK_SDA_GPIO, CONFIG_SBSLINK_SCL_GPIO, CONFIG_SBSLINK_SMBUS_HZ,
+           CONFIG_SBSLINK_LED_GPIO);
     printf("# READY\n");
     fflush(stdout);
 
     char line[LINE_LEN];
     size_t pos = 0;
     bool overflow = false;
+    int64_t last_activity_ms = 0;
     for (;;) {
+        int64_t now_ms = esp_timer_get_time() / 1000;
+        if (now_ms - last_activity_ms >= LED_HEARTBEAT_MS) {
+            led_pulse(LED_BLIP_MS);
+            last_activity_ms = now_ms;
+        }
+
         uint8_t ch;
         if (uart_read_bytes(UART_NUM_0, &ch, 1, pdMS_TO_TICKS(100)) != 1) continue;
         if (ch == '\r' || ch == '\n') {
@@ -217,6 +238,10 @@ void app_main(void)
             } else if (pos > 0) {
                 line[pos] = '\0';
                 handle_line(line);
+            }
+            if (overflow || pos > 0) {
+                led_pulse(s_last_reply_err ? LED_ERR_MS : LED_OK_MS);
+                last_activity_ms = esp_timer_get_time() / 1000;
             }
             pos = 0;
             overflow = false;

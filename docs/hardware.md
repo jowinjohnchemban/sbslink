@@ -52,3 +52,17 @@ guess. Identify pins on your own pack:
 | Scan shows `0x01` (or other odd address) only | False ACK on floating or shorted lines, not the gauge | Pull-ups, wiring |
 | Gauge at `0x0B` but occasional NACK/invalid sample | Marginal bus | Shorter wires, pull-up value, slower clock; the bridge retries 3× and the host rejects implausible values |
 | Garbage characters around boot | ESP32 boot ROM prints at 74880 baud | Ignore, or set monitor to 115200 after boot |
+
+## Bridge status LED
+
+On most ESP32 DevKit boards the red LED is power (always on) and the blue LED
+is GPIO2, which the bridge drives (`idf.py menuconfig → SBSLink bridge`;
+`-1` disables it).
+
+| Blue LED | Meaning |
+|---|---|
+| 3 quick blinks | Bridge booted |
+| Short blip every 2 s | Idle, firmware alive |
+| Short flash | Request answered `OK` |
+| Long flash (¼ s) | Request answered `ERR` (e.g. NACK: battery absent or asleep) |
+| Steady on | Writes **armed** |

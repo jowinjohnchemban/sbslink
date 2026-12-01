@@ -20,6 +20,14 @@ menu "SBSLink bridge"
             Weak (~45 kOhm) pull-ups, matching what the Arduino Wire library
             does. The pack normally has its own pull-ups.
 
+    config SBSLINK_LED_GPIO
+        int "Status LED GPIO (-1 = none)"
+        range -1 39
+        default 2
+        help
+            Blue LED on most ESP32 DevKit boards. Heartbeat when idle, short
+            flash per OK reply, long flash per error, steady on while armed.
+
     config SBSLINK_ENABLE_WRITES
         bool "Allow SMBus writes (WW/WB) through the bridge"
         default n
