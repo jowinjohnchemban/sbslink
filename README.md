@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/jowinjohnchemban/sbslink/actions/workflows/ci.yml"><img src="https://github.com/jowinjohnchemban/sbslink/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
-  <a href="https://github.com/jowinjohnchemban/sbslink/releases"><img src="https://img.shields.io/badge/version-0.1.0-38BDF8?style=flat&labelColor=0F172A" alt="Version 0.1.0"></a>
+  <a href="https://github.com/jowinjohnchemban/sbslink/releases"><img src="https://img.shields.io/badge/version-0.2.0-38BDF8?style=flat&labelColor=0F172A" alt="Version 0.2.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-34D399?style=flat&labelColor=0F172A" alt="License: MIT"></a>
   <br>
   <img src="https://img.shields.io/badge/python-3.10%2B-38BDF8?style=flat&labelColor=0F172A&logo=python&logoColor=white" alt="Python 3.10+">
