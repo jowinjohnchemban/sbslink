@@ -1,16 +1,18 @@
 name: Release
 
-# Push a tag like v0.2.0 to build the bridge firmware and publish a GitHub
-# release with ready-to-flash binaries.
+# Push a tag like v0.2.0 to build the bridge firmware and the standalone PC
+# apps, and publish a GitHub release. Run it manually (Actions -> Release ->
+# Run workflow) to build everything as artifacts without publishing.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  release:
+  firmware:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -23,16 +25,74 @@ jobs:
           path: firmware/sbslink-bridge
           command: idf.py build && idf.py merge-bin -o sbslink-bridge-esp32.bin
 
-      - name: Collect assets
+      - name: Collect firmware
         run: |
-          mkdir dist
+          mkdir out
           B=firmware/sbslink-bridge/build
-          sudo cp $B/sbslink-bridge-esp32.bin dist/sbslink-bridge-${GITHUB_REF_NAME}-esp32-merged.bin
-          sudo cp $B/sbslink_bridge.bin dist/sbslink-bridge-${GITHUB_REF_NAME}-esp32-app.bin
-          sudo cp $B/bootloader/bootloader.bin dist/bootloader.bin
-          sudo cp $B/partition_table/partition-table.bin dist/partition-table.bin
-          (cd dist && sha256sum * > SHA256SUMS.txt)
-          ls -l dist
+          V=${GITHUB_REF_NAME//\//-}
+          sudo cp $B/sbslink-bridge-esp32.bin out/sbslink-bridge-$V-esp32-merged.bin
+          sudo cp $B/sbslink_bridge.bin out/sbslink-bridge-$V-esp32-app.bin
+          sudo cp $B/bootloader/bootloader.bin out/bootloader.bin
+          sudo cp $B/partition_table/partition-table.bin out/partition-table.bin
+          sudo chown -R $USER out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: out/*
+
+  apps:
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            suffix: windows-x64
+            ext: .exe
+          - os: ubuntu-22.04   # older glibc so the binary runs on more distros
+            suffix: linux-x64
+            ext: ""
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: host
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Build apps
+        run: |
+          pip install pyinstaller pyserial
+          python packaging/build.py
+          V=${GITHUB_REF_NAME//\//-}
+          mkdir out
+          mv dist/sbslink-gui${{ matrix.ext }} out/sbslink-gui-$V-${{ matrix.suffix }}${{ matrix.ext }}
+          mv dist/sbslink${{ matrix.ext }} out/sbslink-$V-${{ matrix.suffix }}${{ matrix.ext }}
+
+      - name: Smoke test
+        run: |
+          for f in out/sbslink-*; do case "$f" in *gui*) ;; *) "$f" chips > /dev/null && echo "ok $f";; esac; done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apps-${{ matrix.suffix }}
+          path: host/out/*
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [firmware, apps]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        run: |
+          cd dist && sha256sum * > SHA256SUMS.txt && ls -l
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
@@ -40,6 +100,17 @@ jobs:
           files: dist/*
           generate_release_notes: true
           body: |
+            ## PC app (no Python needed)
+
+            | Download | What |
+            |---|---|
+            | `sbslink-gui-${{ github.ref_name }}-windows-x64.exe` | Desktop GUI for Windows: double-click to run |
+            | `sbslink-${{ github.ref_name }}-windows-x64.exe` | Command-line tool for Windows |
+            | `sbslink-gui-${{ github.ref_name }}-linux-x64` / `sbslink-${{ github.ref_name }}-linux-x64` | Same for Linux (`chmod +x` first; GUI needs Tk, e.g. `python3-tk`) |
+
+            The executables are not code-signed, so Windows SmartScreen may warn on first run
+            ("More info" -> "Run anyway"). Verify downloads against `SHA256SUMS.txt`.
+
             ## Flash the bridge (ESP32 DevKit)
 
             Download `sbslink-bridge-${{ github.ref_name }}-esp32-merged.bin` and flash it at offset `0x0`:
@@ -53,4 +124,4 @@ jobs:
             (connect, set Flash Address to `0x0`, select the merged `.bin`, Program).
 
             The default build is **read-only**: SMBus writes are disabled (`CONFIG_SBSLINK_ENABLE_WRITES=n`);
-            only the documented ManufacturerAccess read queries are allowed. See README for the host tool.
+            only the documented ManufacturerAccess read queries are allowed. See README for details.

@@ -7,6 +7,8 @@ firmware/*/dependencies.lock
 
 # Host tool (Python)
 host/.venv/
+host/build/
+host/dist/
 __pycache__/
 *.egg-info/
 *.pyc

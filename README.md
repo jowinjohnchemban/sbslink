@@ -115,6 +115,14 @@ option are in `idf.py menuconfig → SBSLink bridge`.
 
 ### 2. Install the host tool
 
+**Easiest: standalone app.** Download `sbslink-gui-<version>-windows-x64.exe`
+(GUI) or `sbslink-<version>-windows-x64.exe` (CLI) from
+[Releases](https://github.com/jowinjohnchemban/sbslink/releases) and run it; no
+Python needed. Linux builds are there too. The executables aren't code-signed,
+so Windows SmartScreen may ask you to confirm on first run.
+
+**From source** (for development, or to run from a checkout):
+
 ```
 cd host
 python -m venv .venv
@@ -182,6 +190,9 @@ The GUI never writes to the gauge. Service operations stay in the CLI, behind
 `python3-tk` package.
 
 On Linux, add yourself to the `dialout` (or `uucp`) group for serial access.
+
+To build the standalone executables yourself: `pip install pyinstaller`, then
+`python packaging/build.py` from `host/` (output in `host/dist/`).
 
 ## Roadmap
 
