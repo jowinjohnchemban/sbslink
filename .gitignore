@@ -9,6 +9,10 @@ firmware/*/dependencies.lock
 host/.venv/
 host/build/
 host/dist/
+host/sbslink/_build.py
+
+# Firmware build label, written by CI (local builds use git describe)
+firmware/*/version.txt
 __pycache__/
 *.egg-info/
 *.pyc

@@ -24,7 +24,7 @@ from typing import IO
 from .bridge import Bridge, BridgeError
 
 DEMO_PORT = "demo"
-DEMO_INFO = "SBSLINK-BRIDGE 2 ADDR=0B ARMED=0 DEMO"
+DEMO_INFO = "SBSLINK-BRIDGE 2 ADDR=0B ARMED=0 FW=demo DEMO"
 GAUGE_ADDR = 0x0B
 
 # BatteryStatus bits (SBS 1.1, 5.1.21)
@@ -173,7 +173,7 @@ class DemoBridge(Bridge):
         op, args = parts[0], parts[1:]
         try:
             if op == "PING":
-                return f"OK SBSLINK-BRIDGE 2 ADDR={self.addr:02X} ARMED=0 DEMO"
+                return f"OK SBSLINK-BRIDGE 2 ADDR={self.addr:02X} ARMED=0 FW=demo DEMO"
             if op == "SCAN":
                 return f"OK {GAUGE_ADDR:02X}"
             if op == "ADDR":

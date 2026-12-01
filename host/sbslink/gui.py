@@ -27,6 +27,7 @@ from PIL import ImageTk
 
 from . import __version__, charts, demo
 from . import theme as T
+from .buildinfo import commit
 from .bridge import BridgeError
 from .chips import FAMILIES, get_family
 from .detect import detect
@@ -350,7 +351,8 @@ class App(tk.Tk):
         for text, color in (("SBS", T.EMERALD), ("Link", T.SKY)):
             tk.Label(title, text=text, background=T.CARD, foreground=color, font=T.font(18, "bold"),
                      padx=0, bd=0).pack(side="left")
-        tk.Label(frame, text=f"Version {__version__}", background=T.CARD, foreground=T.MUTED).pack()
+        tk.Label(frame, text=f"Version {__version__} · build {commit()}", background=T.CARD,
+                 foreground=T.MUTED).pack()
         tk.Label(frame, justify="center", wraplength=380, background=T.CARD, foreground=T.TEXT, text=(
             "Talk to any smart battery's BMS: read, diagnose, log and service SBS gauges "
             "through an ESP32 USB-SMBus bridge.")).pack(pady=(12, 6))
@@ -416,7 +418,7 @@ class App(tk.Tk):
         self.status_var = tk.StringVar(value="Not connected")
         tk.Label(bar, textvariable=self.status_var, background=T.HEADER, foreground=T.MUTED,
                  anchor="w").pack(side="left", fill="x", expand=True)
-        self.info_var = tk.StringVar(value=f"v{__version__} · read-only")
+        self.info_var = tk.StringVar(value=self._idle_info())
         tk.Label(bar, textvariable=self.info_var, background=T.HEADER, foreground=T.FAINT).pack(side="right")
 
     def _build_dashboard_tab(self) -> None:
@@ -623,6 +625,10 @@ class App(tk.Tk):
         }[state]
         self.pill.configure(text=text, foreground=fg, background=bg)
 
+    @staticmethod
+    def _idle_info() -> str:
+        return f"v{__version__} · build {commit()} · read-only"
+
     def _status(self, text: str) -> None:
         self.status_var.set(text)
 
@@ -766,6 +772,9 @@ class App(tk.Tk):
             self.read_info_btn.configure(state="normal")
             words = info.split()
             bridge = f"bridge v{words[1]}" if len(words) > 1 else "bridge"
+            fw = next((w[3:] for w in words if w.startswith("FW=")), None)
+            if fw:
+                bridge += f" (fw {fw})"
             self.info_var.set(f"{port} · {self.chip.title} · {bridge}" + (" (simulated)" if "DEMO" in words else ""))
             self._status(f"Connected to {port}")
             self._console_print(f"connected: {info}", "note")
@@ -793,7 +802,7 @@ class App(tk.Tk):
         self.banner.pack_forget()
         self._set_pill("offline")
         self._status("Disconnected")
-        self.info_var.set(f"v{__version__} · read-only")
+        self.info_var.set(self._idle_info())
         self._show_dashboard(False)
 
     # -- polling ----------------------------------------------------------

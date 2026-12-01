@@ -18,7 +18,6 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import __version__
 from .bridge import Bridge, BridgeError
 from .chips import FAMILIES, ChipFamily, get_family
 from .demo import open_bridge
@@ -250,10 +249,19 @@ def cmd_service(b: Bridge, a) -> None:
 
 
 # ---------------------------------------------------------------------------
+class _VersionAction(argparse.Action):
+    """--version, resolved lazily so normal runs don't ask git for the commit."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        from .buildinfo import version_string
+        print(f"sbslink {version_string()}")
+        parser.exit()
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="sbslink", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--version", action="version", version=f"sbslink {__version__}")
+    p.add_argument("--version", action=_VersionAction, nargs=0, help="show version and build commit, then exit")
     p.add_argument("--port", default=os.environ.get("SBSLINK_PORT"),
                    help="serial port (COM3, /dev/ttyUSB0...); default: $SBSLINK_PORT or auto-detect")
     p.add_argument("--baud", type=int, default=115200)

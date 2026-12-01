@@ -19,10 +19,14 @@
 #include "freertos/task.h"
 #include "sdkconfig.h"
 
+#include "esp_app_desc.h"
 #include "esp_timer.h"
 #include "led.h"
 #include "smbus.h"
 
+// Protocol version (what the host checks). The firmware build label is separate:
+// esp_app_get_description()->version, from version.txt in CI or `git describe`
+// locally, so every build carries its commit id.
 #define BRIDGE_VERSION "2"
 #define DEFAULT_ADDR   0x0B
 #define LINE_LEN       96
@@ -141,7 +145,8 @@ static void handle_line(char *line)
     unsigned a, b;
 
     if (!strcmp(cmd, "PING") && argc == 1) {
-        reply("OK SBSLINK-BRIDGE %s ADDR=%02X ARMED=%d", BRIDGE_VERSION, s_addr, s_armed);
+        reply("OK SBSLINK-BRIDGE %s ADDR=%02X ARMED=%d FW=%s", BRIDGE_VERSION, s_addr, s_armed,
+              esp_app_get_description()->version);
 
     } else if (!strcmp(cmd, "SCAN") && argc == 1) {
         uint8_t found[112];
@@ -233,9 +238,9 @@ void app_main(void)
     led_init(CONFIG_SBSLINK_LED_GPIO);
     led_boot_blink();
 
-    printf("# sbslink-bridge v" BRIDGE_VERSION " SDA=%d SCL=%d %dHz LED=%d writes=" WRITES_STATE "\n",
-           CONFIG_SBSLINK_SDA_GPIO, CONFIG_SBSLINK_SCL_GPIO, CONFIG_SBSLINK_SMBUS_HZ,
-           CONFIG_SBSLINK_LED_GPIO);
+    printf("# sbslink-bridge v" BRIDGE_VERSION " build %s SDA=%d SCL=%d %dHz LED=%d writes=" WRITES_STATE "\n",
+           esp_app_get_description()->version, CONFIG_SBSLINK_SDA_GPIO, CONFIG_SBSLINK_SCL_GPIO,
+           CONFIG_SBSLINK_SMBUS_HZ, CONFIG_SBSLINK_LED_GPIO);
     printf("# READY\n");
     fflush(stdout);
 

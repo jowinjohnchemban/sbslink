@@ -13,7 +13,7 @@ Link between the host tool (`sbslink`) and the ESP32 firmware
 
 | Request | Reply | Meaning |
 |---|---|---|
-| `PING` | `OK SBSLINK-BRIDGE <ver> ADDR=<aa> ARMED=<0\|1>` | Identify bridge (current version: `2`) |
+| `PING` | `OK SBSLINK-BRIDGE <ver> ADDR=<aa> ARMED=<0\|1> FW=<build>` | Identify bridge. `<ver>` is the protocol version (current: `2`); `FW=` is the firmware build label (release tag, or version plus commit id; `git describe` for local builds). Hosts must ignore unknown trailing tokens. |
 | `SCAN` | `OK <aa> <aa> …` | 7-bit addresses that ACK (0x08–0x77) |
 | `ADDR <aa>` | `OK` | Select target device (default `0B`) |
 | `RW <cc>` | `OK <wwww>` | SMBus Read Word |
@@ -70,7 +70,7 @@ Writes pass two independent gates:
 
 ```
 > PING
-< OK SBSLINK-BRIDGE 1 ADDR=0B ARMED=0
+< OK SBSLINK-BRIDGE 2 ADDR=0B ARMED=0 FW=0.2.0-1a2b3c4
 > RW 17
 < OK 02E6            (CycleCount = 742)
 > RB 54
