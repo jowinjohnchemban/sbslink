@@ -64,7 +64,7 @@ jobs:
 
       - name: Build apps
         run: |
-          pip install pyinstaller pyserial
+          pip install pyinstaller pyserial pillow
           python packaging/build.py
           V=${GITHUB_REF_NAME//\//-}
           mkdir out

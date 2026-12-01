@@ -23,7 +23,9 @@ from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from . import __version__, demo
+from PIL import ImageTk
+
+from . import __version__, charts, demo
 from . import theme as T
 from .bridge import BridgeError
 from .chips import FAMILIES, get_family
@@ -36,7 +38,10 @@ REPO_URL = "https://github.com/jowinjohnchemban/sbslink"
 DOCS_URL = REPO_URL + "/blob/main/docs"
 ASSETS = Path(__file__).resolve().parent / "assets"
 WRITE_COMMANDS = ("ARM", "WW", "WB")
-CHART_POINTS = 600
+CHART_POINTS = 3600   # one hour at 1 s polling
+CHART_VIEWS = ("Power", "Cells", "Charge", "Temperature")
+CHART_WINDOWS = {"1 min": 60, "5 min": 300, "15 min": 900, "All": None}
+SPARK_POINTS = 60
 PORT_REFRESH_MS = 2000
 
 ALARM_FLAGS = {"OCA", "TCA", "OTA", "TDA", "RCA", "RTA"}
@@ -81,7 +86,8 @@ class Worker(threading.Thread):
 class MetricCard(tk.Frame):
     """Caption, big value + unit, secondary line, optional progress bar, accent stripe."""
 
-    def __init__(self, master, caption: str, unit: str, accent: str, bar: bool = False, compact: bool = False):
+    def __init__(self, master, caption: str, unit: str, accent: str, bar: bool = False, compact: bool = False,
+                 spark: bool = False):
         super().__init__(master, background=T.CARD, highlightthickness=1, highlightbackground=T.BORDER)
         self.accent = accent
         tk.Frame(self, background=accent, height=3).pack(fill="x")
@@ -105,6 +111,20 @@ class MetricCard(tk.Frame):
             self.bar = tk.Canvas(body, height=6, background=T.CARD, highlightthickness=0)
             self.bar.pack(fill="x", pady=(8, 0))
             self.bar.bind("<Configure>", lambda e: self._draw_bar())
+        self.spark = None
+        self._spark_photo = None
+        if spark:  # ECharts-style mini area line of recent samples
+            self.spark = tk.Label(body, background=T.CARD, bd=0, height=1)
+            self.spark.pack(fill="x", pady=(6, 0))
+
+    def set_spark(self, values: list[float], color: str | None = None) -> None:
+        if not self.spark:
+            return
+        w = self.spark.winfo_width()
+        if w < 20:
+            return
+        self._spark_photo = ImageTk.PhotoImage(charts.sparkline(w, 22, values, color or self.accent))
+        self.spark.configure(image=self._spark_photo, height=22)
 
     def set(self, value: str, sub: str = " ", fraction: float | None = None, tone: str | None = None) -> None:
         self.value.configure(text=value, foreground=tone or T.TEXT)
@@ -124,58 +144,87 @@ class MetricCard(tk.Frame):
             c.create_rectangle(0, 0, max(0.0, min(1.0, self.fraction)) * w, 6, fill=self.bar_color, width=0)
 
 
-class Chart(tk.Canvas):
-    def __init__(self, master, **kw):
-        super().__init__(master, background=T.CARD, highlightthickness=0, **kw)
-        self.points: deque = deque(maxlen=CHART_POINTS)
-        self.label = ""
-        self.bind("<Configure>", lambda e: self.redraw())
+class ChartView(tk.Canvas):
+    """Shows Pillow-rendered charts; overlays an ECharts-style axis tooltip on hover.
 
-    def set_series(self, label: str, points) -> None:
-        self.label = label
-        self.points = deque(points, maxlen=CHART_POINTS)
-        self.redraw()
+    `spec()` returns (kind, kwargs) built by the App from its sample history:
+    kind "line" -> charts.line_chart, kind "cells" -> line chart + cell_bars side by side.
+    """
 
-    def add(self, t: float, v: float) -> None:
-        self.points.append((t, v))
-        self.redraw()
+    def __init__(self, master, spec):
+        super().__init__(master, background=T.CARD, highlightthickness=0)
+        self.spec = spec
+        self.layout: charts.Layout | None = None
+        self._photos: list = []
+        self._after = None
+        self.bind("<Configure>", lambda e: self.schedule())
+        self.bind("<Motion>", self._hover)
+        self.bind("<Leave>", lambda e: self.delete("hover"))
 
-    def redraw(self) -> None:
-        self.delete("all")
+    def schedule(self, delay: int = 60) -> None:
+        if self._after:
+            self.after_cancel(self._after)
+        self._after = self.after(delay, self.render)
+
+    def render(self) -> None:
+        self._after = None
         w, h = self.winfo_width(), self.winfo_height()
-        left, right, top, bottom = 72, 24, 56, 36
-        self.create_text(left, 26, text=self.label.replace("_", " "), anchor="w", fill=T.TEXT,
-                         font=T.font(12, "bold"))
-        if len(self.points) < 2:
-            self.create_text(w / 2, h / 2, text="Waiting for data. Charts fill while the dashboard is live.",
-                             fill=T.FAINT, font=T.font(10))
+        if w < 50 or h < 50:
             return
-        ts = [p[0] for p in self.points]
-        vs = [p[1] for p in self.points]
-        t0, t1 = ts[0], ts[-1] if ts[-1] > ts[0] else ts[0] + 1
-        lo, hi = min(vs), max(vs)
-        if hi == lo:
-            lo, hi = lo - 1, hi + 1
-        pad = (hi - lo) * 0.1
-        lo, hi = lo - pad, hi + pad
+        kind, kw = self.spec()
+        self.delete("all")
+        self._photos.clear()
+        if kind == "cells":
+            left = int(w * 0.64)
+            line_img, self.layout = charts.line_chart(left, h, **kw["line"])
+            bars_img = charts.cell_bars(w - left - 1, h, kw["cells"])
+            self._place(line_img, 0)
+            self.create_line(left, 16, left, h - 16, fill=T.BORDER)
+            self._place(bars_img, left + 1)
+        else:
+            img, self.layout = charts.line_chart(w, h, **kw)
+            self._place(img, 0)
 
-        def xy(t, v):
-            return (left + (t - t0) / (t1 - t0) * (w - left - right),
-                    h - bottom - (v - lo) / (hi - lo) * (h - top - bottom))
+    def _place(self, img, x: int) -> None:
+        photo = ImageTk.PhotoImage(img)
+        self._photos.append(photo)
+        self.create_image(x, 0, image=photo, anchor="nw")
 
-        for frac in (0, 0.25, 0.5, 0.75, 1):
-            v = lo + (hi - lo) * frac
-            _, y = xy(t0, v)
-            self.create_line(left, y, w - right, y, fill=T.BORDER, dash=(2, 4) if 0 < frac < 1 else None)
-            self.create_text(left - 10, y, text=f"{v:.4g}", anchor="e", fill=T.FAINT, font=T.font(9))
-        self.create_text(left, h - bottom + 16, text=f"{t0:.0f} s", anchor="w", fill=T.FAINT, font=T.font(9))
-        self.create_text(w - right, h - bottom + 16, text=f"{t1:.0f} s", anchor="e", fill=T.FAINT,
-                         font=T.font(9))
-        coords = [c for p in self.points for c in xy(*p)]
-        self.create_line(*coords, fill=T.SKY, width=2, smooth=False)
-        x, y = coords[-2], coords[-1]
-        self.create_oval(x - 4, y - 4, x + 4, y + 4, fill=T.SKY, outline=T.CARD, width=2)
-        self.create_text(w - right, 26, text=f"{vs[-1]:.5g}", anchor="e", fill=T.SKY, font=T.font(14, "bold"))
+    def _hover(self, event) -> None:
+        self.delete("hover")
+        lay = self.layout
+        if not lay or not lay.ranges or not (lay.x0 <= event.x <= lay.x1 and lay.y0 <= event.y <= lay.y1):
+            return
+        t = lay.t_of(event.x)
+        rows = []
+        snap_t = None
+        for s in lay.series:
+            p = charts.nearest([q for q in s.points if q[0] >= lay.t0], t)
+            if p is None:
+                continue
+            snap_t = p[0] if snap_t is None else snap_t
+            rows.append((s, p))
+        if not rows:
+            return
+        x = lay.x_of(snap_t)
+        self.create_line(x, lay.y0, x, lay.y1, fill=T.FAINT, dash=(3, 3), tags="hover")
+        for s, (pt, pv) in rows:
+            y = lay.y_of(pv, s.axis)
+            self.create_oval(x - 5, y - 5, x + 5, y + 5, fill=s.color, outline=T.CARD, width=2, tags="hover")
+        # tooltip box
+        lines = [(None, charts.fmt_time(snap_t))] + [
+            (s.color, f"{s.name}   {charts.fmt_value(v, s.digits)} {s.unit}".rstrip()) for s, (_, v) in rows]
+        width = max(len(text) for _, text in lines) * 7 + 34
+        height = len(lines) * 20 + 12
+        bx = x + 14 if x + 14 + width < lay.x1 else x - 14 - width
+        by = max(lay.y0, min(event.y - height / 2, lay.y1 - height))
+        self.create_rectangle(bx, by, bx + width, by + height, fill=T.HEADER, outline=T.BORDER, tags="hover")
+        for i, (color, text) in enumerate(lines):
+            ty = by + 16 + i * 20
+            if color:
+                self.create_oval(bx + 12, ty - 4, bx + 20, ty + 4, fill=color, outline=color, tags="hover")
+            self.create_text(bx + (28 if color else 12), ty, text=text, anchor="w", tags="hover",
+                             fill=T.TEXT if color else T.MUTED, font=T.font(9, "bold" if color else "normal"))
 
 
 def _section(master, text: str, bg: str = T.BG) -> tk.Label:
@@ -327,6 +376,7 @@ class App(tk.Tk):
         self._build_chart_tab()
         self._build_details_tab()
         self._build_console_tab()
+        self.tabs.bind("<<NotebookTabChanged>>", lambda e: self._chart_visible() and self.chart.schedule(10))
         self._show_dashboard(False)
 
     def _build_header(self) -> None:
@@ -412,17 +462,17 @@ class App(tk.Tk):
         grid = tk.Frame(self.live, background=T.BG)
         grid.pack(fill="x", pady=(4, 0))
         self.grid_frame = grid
-        specs = [
-            ("voltage", "Voltage", "V", T.SKY, False),
-            ("current", "Current", "A", T.SKY, False),
-            ("soc", "Charge", "%", T.EMERALD, True),
-            ("temp", "Temperature", "°C", T.AMBER, False),
-            ("cycles", "Cycle count", "", T.SKY, False),
-            ("health", "Health", "%", T.EMERALD, True),
+        specs = [  # key, caption, unit, accent, progress bar, sparkline
+            ("voltage", "Voltage", "V", T.SKY, False, True),
+            ("current", "Current", "A", T.SKY, False, True),
+            ("soc", "Charge", "%", T.EMERALD, True, False),
+            ("temp", "Temperature", "°C", T.AMBER, False, True),
+            ("cycles", "Cycle count", "", T.SKY, False, False),
+            ("health", "Health", "%", T.EMERALD, True, False),
         ]
         self.cards: dict[str, MetricCard] = {}
-        for i, (key, caption, unit, accent, bar) in enumerate(specs):
-            c = MetricCard(grid, caption, unit, accent, bar, compact=self.compact)
+        for i, (key, caption, unit, accent, bar, spark) in enumerate(specs):
+            c = MetricCard(grid, caption, unit, accent, bar, compact=self.compact, spark=spark)
             c.grid(row=i // 3, column=i % 3, sticky="nsew", padx=(0 if i % 3 == 0 else 6, 0 if i % 3 == 2 else 6),
                    pady=4 if self.compact else 6)
             self.cards[key] = c
@@ -454,20 +504,69 @@ class App(tk.Tk):
 
     def _build_chart_tab(self) -> None:
         tab = tk.Frame(self.tabs, background=T.BG, padx=0, pady=12)
-        self.tabs.add(tab, text="Chart")
+        self.tabs.add(tab, text="Charts")
+        self.chart_tab = tab
         top = tk.Frame(tab, background=T.BG)
         top.pack(fill="x")
-        tk.Label(top, text="Field", background=T.BG, foreground=T.MUTED).pack(side="left")
-        self.chart_field = tk.StringVar(value="voltage")
-        self.chart_box = ttk.Combobox(top, textvariable=self.chart_field, width=26, state="readonly")
-        self.chart_box.pack(side="left", padx=8)
-        self.chart_box.bind("<<ComboboxSelected>>", lambda e: self._refresh_chart())
-        tk.Label(top, text=f"Last {CHART_POINTS} samples", background=T.BG, foreground=T.FAINT).pack(side="left")
+
+        self.chart_view = tk.StringVar(value="Power")
+        views = tk.Frame(top, background=T.BG)
+        views.pack(side="left")
+        for name in CHART_VIEWS:
+            ttk.Radiobutton(views, text=name, value=name, variable=self.chart_view, style="Seg.Toolbutton", takefocus=False,
+                            command=self._refresh_chart).pack(side="left", padx=(0, 2))
+
+        self.chart_window = tk.StringVar(value="5 min")
+        windows = tk.Frame(top, background=T.BG)
+        windows.pack(side="right")
+        for name in CHART_WINDOWS:
+            ttk.Radiobutton(windows, text=name, value=name, variable=self.chart_window, style="Seg.Toolbutton", takefocus=False,
+                            command=self._refresh_chart).pack(side="left", padx=(2, 0))
+        tk.Label(top, text="Window", background=T.BG, foreground=T.MUTED).pack(side="right", padx=(0, 8))
+
         wrap = tk.Frame(tab, background=T.CARD, highlightthickness=1, highlightbackground=T.BORDER)
         wrap.pack(fill="both", expand=True, pady=(10, 0))
-        self.chart = Chart(wrap)
+        self.chart = ChartView(wrap, self._chart_spec)
         self.chart.pack(fill="both", expand=True)
-        self._update_chart_fields()
+
+    def _series(self, field: str, scale: float = 1.0) -> list[tuple[float, float]]:
+        return [(t, v * scale) for t, v in self.history.get(field, ())]
+
+    def _chart_spec(self):
+        """Build the current chart from history (ECharts-like option per view)."""
+        view = self.chart_view.get()
+        window = CHART_WINDOWS.get(self.chart_window.get())
+        empty = "Waiting for data. Charts fill while the dashboard is live." if self.connected else \
+            "Connect to a pack to see charts."
+        common = dict(window=window, empty=empty)
+        S = charts.Series
+        if view == "Power":
+            return "line", dict(title="Voltage and current", units=("V", "A"), **common, series=[
+                S("Voltage", self._series("voltage", 1e-3), T.SKY, 0, area=True, unit="V", digits=3),
+                S("Current", self._series("current", 1e-3), T.AMBER, 1, unit="A", digits=3)])
+        if view == "Cells":
+            colors = [T.EMERALD, T.SKY, T.AMBER, "#A78BFA"]
+            series, latest = [], []
+            for n in range(1, 5):
+                pts = self._series(f"cell{n}_voltage", 1e-3)
+                if pts and pts[-1][1] > 0:
+                    series.append(S(f"Cell {n}", pts, colors[n - 1], unit="V", digits=3))
+                    latest.append(round(pts[-1][1] * 1000))
+            if self.connected and not self.chip.telemetry:
+                common["empty"] = "Per-cell voltages need a chip family that reports them (e.g. TI bq30z/bq40z)."
+            line = dict(title="Cell voltages", units=("V", ""), series=series, **common)
+            return "cells", dict(line=line, cells=latest)
+        if view == "Charge":
+            return "line", dict(title="State of charge", units=("%", ""), fixed={0: (0, 100)}, **common,
+                                series=[S("Charge", self._series("relative_soc"), T.EMERALD, area=True,
+                                          unit="%", digits=0)],
+                                marks=[charts.MarkLine(20, "low 20 %", T.AMBER),
+                                       charts.MarkLine(10, "critical 10 %", T.RED)])
+        return "line", dict(title="Temperature", units=("°C", ""), **common,
+                            series=[S("Temperature", self._series("temperature_c"), T.AMBER, area=True,
+                                      unit="°C", digits=1)],
+                            marks=[charts.MarkLine(45, "warm 45 °C", T.AMBER),
+                                   charts.MarkLine(55, "hot 55 °C", T.RED)])
 
     def _build_details_tab(self) -> None:
         tab = tk.Frame(self.tabs, background=T.BG, pady=12)
@@ -573,16 +672,14 @@ class App(tk.Tk):
         names = [r.name for r in telemetry_regs(self.chip) if r.kind in ("u16", "s16")]
         return ["temperature_c" if n == "temperature" else n for n in names if n != "battery_status"]
 
-    def _update_chart_fields(self) -> None:
-        fields = self._numeric_fields()
-        self.chart_box.configure(values=fields)
-        if self.chart_field.get() not in fields:
-            self.chart_field.set(fields[0])
-        self._refresh_chart()
-
     def _refresh_chart(self) -> None:
-        name = self.chart_field.get()
-        self.chart.set_series(name, self.history.get(name, []))
+        self.chart.schedule(10)
+
+    def _chart_visible(self) -> bool:
+        try:
+            return self.tabs.select() == str(self.chart_tab)
+        except tk.TclError:
+            return False
 
     def _pump_results(self) -> None:
         if self.closing:
@@ -623,7 +720,7 @@ class App(tk.Tk):
     def _set_chip(self, chip) -> None:
         self.chip = chip
         self.table.delete(*self.table.get_children())
-        self._update_chart_fields()
+        self._refresh_chart()
 
     def toggle_connect(self) -> None:
         if self.connected:
@@ -792,8 +889,12 @@ class App(tk.Tk):
             value = row.get(name)
             if isinstance(value, (int, float)):
                 self.history.setdefault(name, deque(maxlen=CHART_POINTS)).append((elapsed, value))
-                if name == self.chart_field.get():
-                    self.chart.add(elapsed, value)
+        for key, field, color in (("voltage", "voltage", None), ("current", "current", None),
+                                  ("temp", "temperature_c", None)):
+            recent = list(self.history.get(field, ()))[-SPARK_POINTS:]
+            self.cards[key].set_spark([v for _, v in recent], color)
+        if self._chart_visible():
+            self.chart.schedule(0)
 
         if self.csv_writer:
             self.csv_writer.writerow(row)

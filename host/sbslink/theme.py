@@ -134,6 +134,16 @@ def apply(root: tk.Tk) -> ttk.Style:
         ("Notebook.padding", {"side": "top", "sticky": "nswe", "children": [
             ("Notebook.label", {"side": "top", "sticky": ""})]})]})])
 
+    # Segmented toggles (chart view / time window), ECharts-toolbox style
+    s.configure("Seg.Toolbutton", background=CARD_HI, foreground=MUTED, padding=(12, 5), borderwidth=0,
+                bordercolor=CARD_HI, lightcolor=CARD_HI, darkcolor=CARD_HI, font=font(9, "bold"),
+                anchor="center")
+    s.map("Seg.Toolbutton",
+          background=[("selected", "#0C2A3D"), ("active", BORDER)],
+          foreground=[("selected", SKY), ("active", TEXT)],
+          lightcolor=[("selected", "#0C2A3D")], darkcolor=[("selected", "#0C2A3D")],
+          bordercolor=[("selected", "#0C2A3D")])
+
     # Tables
     s.configure("Treeview", background=CARD, fieldbackground=CARD, foreground=TEXT, rowheight=28,
                 bordercolor=CARD, lightcolor=CARD, darkcolor=CARD, borderwidth=0, font=font(10))

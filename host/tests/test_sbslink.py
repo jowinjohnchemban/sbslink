@@ -156,6 +156,34 @@ class BridgeTests(unittest.TestCase):
         finally:
             ti_common.KEY_RETRY_DELAY_S = saved
 
+    def test_chart_ticks(self):
+        from sbslink import charts
+
+        lo, hi, ticks = charts.nice_ticks(3.61, 4.07)
+        self.assertLessEqual(lo, 3.61)
+        self.assertGreaterEqual(hi, 4.07)
+        self.assertTrue(all(b > a for a, b in zip(ticks, ticks[1:])))
+        self.assertEqual(charts.fmt_time(75), "1:15")
+        self.assertEqual(charts.fmt_time(3725), "1:02:05")
+
+    def test_chart_rendering(self):
+        from sbslink import charts
+
+        pts = [(t, 12000 + 50 * (t % 7)) for t in range(120)]
+        img, lay = charts.line_chart(640, 320, [
+            charts.Series("V", pts, "#38BDF8", area=True),
+            charts.Series("I", [(t, -1.2) for t in range(120)], "#FBBF24", axis=1)],
+            marks=[charts.MarkLine(12100, "x", "#F87171")], window=60)
+        self.assertEqual(img.size, (640, 320))
+        self.assertGreaterEqual(lay.t0, 59)                      # window applied
+        self.assertAlmostEqual(lay.y_of(lay.ranges[0][0]), lay.y1)
+        empty, lay2 = charts.line_chart(300, 200, [charts.Series("V", [], "#38BDF8")])
+        self.assertEqual(empty.size, (300, 200))
+        self.assertEqual(lay2.ranges, [])
+        self.assertEqual(charts.cell_bars(300, 200, [4012, 3890, 4005]).size, (300, 200))
+        self.assertEqual(charts.sparkline(120, 22, [1, 3, 2, 5], "#34D399").size, (120, 22))
+        self.assertEqual(charts.nearest(pts, 10.4), (10, pts[10][1]))
+
     def test_demo_bridge_end_to_end(self):
         from sbslink.demo import DemoBridge, is_demo, open_bridge
         from sbslink.readout import dump, read_all, telemetry_regs

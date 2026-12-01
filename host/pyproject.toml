@@ -24,7 +24,7 @@ classifiers = [
     "Topic :: System :: Hardware",
     "Topic :: System :: Monitoring",
 ]
-dependencies = ["pyserial>=3.5"]
+dependencies = ["pyserial>=3.5", "pillow>=10.1"]  # pillow: anti-aliased GUI charts
 
 [project.urls]
 Homepage = "https://github.com/jowinjohnchemban/sbslink"
