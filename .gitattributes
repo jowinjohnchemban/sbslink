@@ -1,0 +1,6 @@
+# Store text as LF in the repository; check out with native line endings.
+* text=auto
+*.ps1 text eol=crlf
+*.sh text eol=lf
+*.pdf binary
+*.bin binary
