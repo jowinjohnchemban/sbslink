@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="SBSLink logo">
+  <title>SBSLink</title>
+  <!-- A battery pack (emerald) with its BMS chip (amber) inside, and the two
+       SMBus lines (sky blue: clock as a square wave, data) running from
+       connector pads to the chip. Keep in sync with host/packaging/make_icons.py. -->
+  <defs>
+    <linearGradient id="sbslink-bg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="256">
+      <stop offset="0" stop-color="#15223E"/>
+      <stop offset="1" stop-color="#080F21"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="56" fill="url(#sbslink-bg)"/>
+  <rect x="2.5" y="2.5" width="251" height="251" rx="53.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.11" stroke-width="2"/>
+  <!-- battery pack -->
+  <rect x="96" y="72" width="116" height="112" rx="20" fill="url(#sbslink-bg)" stroke="#34D399" stroke-width="12"/>
+  <rect x="218" y="108" width="14" height="40" rx="4" fill="#34D399"/>
+  <!-- BMS chip -->
+  <g fill="#FBBF24">
+    <rect x="147.5" y="89" width="7" height="11" rx="2"/>
+    <rect x="160.5" y="89" width="7" height="11" rx="2"/>
+    <rect x="173.5" y="89" width="7" height="11" rx="2"/>
+    <rect x="147.5" y="156" width="7" height="11" rx="2"/>
+    <rect x="160.5" y="156" width="7" height="11" rx="2"/>
+    <rect x="173.5" y="156" width="7" height="11" rx="2"/>
+    <rect x="138" y="100" width="52" height="56" rx="7"/>
+  </g>
+  <!-- SMBus: clock (square wave) and data -->
+  <g fill="none" stroke="#38BDF8" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="40,114 54,114 54,96 70,96 70,114 86,114 86,96 110,96 110,114 138,114"/>
+    <polyline points="40,142 138,142"/>
+  </g>
+  <circle cx="40" cy="114" r="12" fill="#38BDF8"/>
+  <circle cx="40" cy="142" r="12" fill="#38BDF8"/>
+  <circle cx="40" cy="114" r="7" fill="#080F21"/>
+  <circle cx="40" cy="142" r="7" fill="#080F21"/>
+</svg>

@@ -13,14 +13,17 @@ import csv
 import json
 import os
 import queue
+import sys
 import threading
 import time
 import tkinter as tk
+import webbrowser
 from collections import deque
 from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
+from . import __version__
 from .bridge import Bridge, BridgeError
 from .chips import FAMILIES, get_family
 from .detect import detect
@@ -28,6 +31,8 @@ from .readout import KNOWN_USB_VIDS, csv_columns, dump, list_ports, read_all, te
 from .sbs import battery_status_flags, temperature_c
 
 LOG_DIR = Path(os.environ.get("SBSLINK_LOG_DIR", "logs"))
+REPO_URL = "https://github.com/jowinjohnchemban/sbslink"
+DOCS_URL = REPO_URL + "/blob/main/docs"
 ALARM_FLAGS = {"OCA", "TCA", "OTA", "TDA", "RCA", "RTA"}
 WRITE_COMMANDS = ("ARM", "WW", "WB")
 CHART_POINTS = 600
@@ -123,6 +128,7 @@ class App(tk.Tk):
         self.title("SBSLink")
         self.geometry("980x680")
         self.minsize(760, 520)
+        self._set_icon()
 
         self.results: queue.Queue = queue.Queue()
         self.worker = Worker(self.results)
@@ -147,7 +153,63 @@ class App(tk.Tk):
         self.protocol("WM_DELETE_WINDOW", self.on_close)
 
     # -- UI construction --------------------------------------------------
+    def _set_icon(self) -> None:
+        icon = Path(__file__).resolve().parent / "assets" / "icon.png"
+        try:
+            self._icon_img = tk.PhotoImage(file=str(icon))  # keep a reference
+            self.iconphoto(True, self._icon_img)
+        except (tk.TclError, OSError):
+            pass  # cosmetic only
+
+    def _build_menu(self) -> None:
+        menu = tk.Menu(self)
+        file_menu = tk.Menu(menu, tearoff=False)
+        file_menu.add_command(label="Open logs folder", command=self.open_logs)
+        file_menu.add_separator()
+        file_menu.add_command(label="Exit", command=self.on_close)
+        menu.add_cascade(label="File", menu=file_menu)
+        help_menu = tk.Menu(menu, tearoff=False)
+        help_menu.add_command(label="Wiring guide", command=lambda: webbrowser.open(DOCS_URL + "/wiring.md"))
+        help_menu.add_command(label="Supported chips", command=lambda: webbrowser.open(DOCS_URL + "/gauges/README.md"))
+        help_menu.add_command(label="Report an issue", command=lambda: webbrowser.open(REPO_URL + "/issues/new/choose"))
+        help_menu.add_separator()
+        help_menu.add_command(label="About SBSLink", command=self.show_about)
+        menu.add_cascade(label="Help", menu=help_menu)
+        self.config(menu=menu)
+
+    def open_logs(self) -> None:
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        path = str(LOG_DIR.resolve())
+        if sys.platform == "win32":
+            os.startfile(path)  # noqa: S606 - opens Explorer on our own folder
+        else:
+            webbrowser.open("file://" + path)
+
+    def show_about(self) -> None:
+        win = tk.Toplevel(self)
+        win.title("About SBSLink")
+        win.resizable(False, False)
+        win.transient(self)
+        frame = ttk.Frame(win, padding=20)
+        frame.pack()
+        if getattr(self, "_icon_img", None):
+            ttk.Label(frame, image=self._icon_img).pack()
+        ttk.Label(frame, text="SBSLink", font=("TkDefaultFont", 16, "bold")).pack(pady=(8, 0))
+        ttk.Label(frame, text=f"Version {__version__}", style="Caption.TLabel").pack()
+        ttk.Label(frame, justify="center", wraplength=360, text=(
+            "Open tooling for Smart Battery System (SBS) packs: read, diagnose, log and "
+            "service battery gauges through an ESP32 USB-SMBus bridge.\n\n"
+            "This window never writes to the gauge. Lithium-ion packs can catch fire: "
+            "read the wiring guide before connecting one.")).pack(pady=12)
+        link = ttk.Label(frame, text=REPO_URL, foreground="#2563EB", cursor="hand2")
+        link.pack()
+        link.bind("<Button-1>", lambda e: webbrowser.open(REPO_URL))
+        ttk.Label(frame, text="MIT License · © SBSLink contributors", style="Caption.TLabel").pack(pady=(8, 12))
+        ttk.Button(frame, text="Close", command=win.destroy).pack()
+        win.grab_set()
+
     def _build_ui(self) -> None:
+        self._build_menu()
         style = ttk.Style(self)
         if "vista" in style.theme_names():
             style.theme_use("vista")
@@ -574,6 +636,12 @@ class App(tk.Tk):
 
 
 def main() -> None:
+    if sys.platform == "win32":
+        try:  # own taskbar identity, so Windows shows our icon rather than Python's
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SBSLink.GUI")
+        except (AttributeError, OSError):
+            pass
     App().mainloop()
 
 

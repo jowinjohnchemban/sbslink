@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 260" width="740" height="260" role="img" aria-label="SBSLink: talk to any smart battery's BMS">
+  <title>SBSLink: talk to any smart battery's BMS</title>
+  <defs>
+    <linearGradient id="sbslink-banner-bg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="256">
+      <stop offset="0" stop-color="#15223E"/>
+      <stop offset="1" stop-color="#080F21"/>
+    </linearGradient>
+  </defs>
+  <rect width="740" height="260" rx="32" fill="#030712"/>
+  <!-- icon: same geometry as logo.svg, scaled to 208 px -->
+  <g transform="translate(26 26) scale(0.8125)">
+    <rect width="256" height="256" rx="56" fill="url(#sbslink-banner-bg)"/>
+    <rect x="2.5" y="2.5" width="251" height="251" rx="53.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.11" stroke-width="2"/>
+    <rect x="96" y="72" width="116" height="112" rx="20" fill="url(#sbslink-banner-bg)" stroke="#34D399" stroke-width="12"/>
+    <rect x="218" y="108" width="14" height="40" rx="4" fill="#34D399"/>
+    <g fill="#FBBF24">
+      <rect x="147.5" y="89" width="7" height="11" rx="2"/>
+      <rect x="160.5" y="89" width="7" height="11" rx="2"/>
+      <rect x="173.5" y="89" width="7" height="11" rx="2"/>
+      <rect x="147.5" y="156" width="7" height="11" rx="2"/>
+      <rect x="160.5" y="156" width="7" height="11" rx="2"/>
+      <rect x="173.5" y="156" width="7" height="11" rx="2"/>
+      <rect x="138" y="100" width="52" height="56" rx="7"/>
+    </g>
+    <g fill="none" stroke="#38BDF8" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+      <polyline points="40,114 54,114 54,96 70,96 70,114 86,114 86,96 110,96 110,114 138,114"/>
+      <polyline points="40,142 138,142"/>
+    </g>
+    <circle cx="40" cy="114" r="12" fill="#38BDF8"/>
+    <circle cx="40" cy="142" r="12" fill="#38BDF8"/>
+    <circle cx="40" cy="114" r="7" fill="#080F21"/>
+    <circle cx="40" cy="142" r="7" fill="#080F21"/>
+  </g>
+  <g font-family="'Segoe UI', Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif">
+    <text x="264" y="128" font-size="100" font-weight="700" letter-spacing="-1"><tspan fill="#34D399">SBS</tspan><tspan fill="#38BDF8">Link</tspan></text>
+    <text x="268" y="176" font-size="30" fill="#F1F5F9">Talk to any smart battery's BMS</text>
+    <text x="268" y="216" font-size="24" fill="#94A3B8">Read · diagnose · log · service</text>
+  </g>
+</svg>
