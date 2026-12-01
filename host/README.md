@@ -9,5 +9,6 @@ sbslink ports          # find the bridge
 sbslink status         # one telemetry read
 sbslink dump           # everything readable -> logs/dump-*.json
 sbslink chips          # supported chip families (--chip)
+sbslink gui            # desktop GUI (also: sbslink-gui)
 sbslink log            # telemetry -> logs/telemetry-*.csv
 ```

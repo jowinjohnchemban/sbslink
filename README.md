@@ -128,6 +128,24 @@ Example for a TI bq30z/bq40z pack:
 sbslink --chip ti-bq30z dump
 ```
 
+### GUI
+
+```
+sbslink gui          # or: sbslink-gui (no console window on Windows)
+```
+
+- **Live:** voltage, current, charge, temperature, cycles and health
+  (FullChargeCapacity ÷ DesignCapacity) cards; decoded status flags with
+  alarms in red; every register in a table; adjustable poll interval.
+- **Chart:** rolling plot of any numeric field.
+- **Record CSV:** one-click logging to `logs/`.
+- **Info:** pack info, chip status and security state; save a JSON dump.
+- **Console:** raw bridge protocol, read-only.
+
+The GUI never writes to the gauge. Service operations stay in the CLI, behind
+`--allow-write` and a typed confirmation. On Linux, Tkinter may need the
+`python3-tk` package.
+
 On Linux, add yourself to the `dialout` (or `uucp`) group for serial access.
 
 ## Roadmap
@@ -136,7 +154,7 @@ On Linux, add yourself to the `dialout` (or `uucp`) group for serial access.
 - Full DataFlash backup and restore with verification
 - Decoded SafetyStatus / PFStatus with explanations of each flag
 - Health report: capacity fade, cell imbalance, temperature history
-- Plotting for `log` CSVs; optional GUI
+- GUI: offline viewer for `log` CSVs, health report, gated service operations
 - Calibration helpers
 
 Contributions are welcome. New chip families must cite the datasheet or TRM

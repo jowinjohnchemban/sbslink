@@ -14,5 +14,8 @@ dependencies = ["pyserial>=3.5"]
 [project.scripts]
 sbslink = "sbslink.cli:main"
 
+[project.gui-scripts]
+sbslink-gui = "sbslink.gui:main"
+
 [tool.setuptools]
 packages = ["sbslink", "sbslink.chips"]

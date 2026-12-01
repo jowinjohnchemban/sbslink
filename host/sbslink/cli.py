@@ -1,6 +1,6 @@
 """sbslink command line.
 
-  sbslink ports | chips | ping | scan | status | dump | log | read | shell | service ...
+  sbslink ports | chips | gui | ping | scan | status | dump | log | read | shell | service ...
 
 Standard SBS commands work on any gauge. --chip adds a chip family's extra
 registers, security state and service operations (see 'sbslink chips').
@@ -188,6 +188,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("ports", help="list serial ports (no bridge needed)")
     sub.add_parser("chips", help="list supported chip families (no bridge needed)")
+    sub.add_parser("gui", help="open the desktop GUI")
     sub.add_parser("ping", help="check the bridge").set_defaults(fn=cmd_ping)
     sub.add_parser("scan", help="list ACKing bus addresses").set_defaults(fn=cmd_scan)
     sub.add_parser("status", help="read telemetry once").set_defaults(fn=cmd_status)
@@ -227,6 +228,12 @@ def main(argv: list[str] | None = None) -> None:
         return
     if a.command == "chips":
         cmd_chips()
+        return
+    if a.command == "gui":
+        if a.chip:
+            os.environ["SBSLINK_CHIP"] = a.chip
+        from .gui import main as gui_main
+        gui_main()
         return
     a.chip = get_family(a.chip)
     port = a.port or detect_port()
