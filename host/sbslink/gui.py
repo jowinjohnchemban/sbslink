@@ -228,6 +228,14 @@ class ChartView(tk.Canvas):
                              fill=T.TEXT if color else T.MUTED, font=T.font(9, "bold" if color else "normal"))
 
 
+def _port_name(p) -> str:
+    """Short adapter name for the port list: 'CP210x', not 'Silicon Labs CP210x USB to UART Bridge (COM3)'."""
+    if p.vid in KNOWN_USB_VIDS:
+        return KNOWN_USB_VIDS[p.vid]
+    desc = (p.description or "").replace(f"({p.device})", "").strip()
+    return desc if desc and desc != "n/a" else "serial port"
+
+
 def _section(master, text: str, bg: str = T.BG) -> tk.Label:
     return tk.Label(master, text=text.upper(), background=bg, foreground=T.MUTED, font=T.font(8, "bold"))
 
@@ -701,9 +709,9 @@ class App(tk.Tk):
     # -- ports and connection ---------------------------------------------
     def refresh_ports(self) -> None:
         ports = list_ports()
-        labels = [f"{p.device} - {p.description}" for p in ports]
+        labels = [f"{p.device} - {_port_name(p)}" for p in ports]
         if demo.enabled():
-            labels.append("demo - simulated pack (developer)")
+            labels.append("demo - simulated pack")
         if labels != list(self.port_box.cget("values") or ()):
             self.port_box.configure(values=labels)
         known = [lbl for p, lbl in zip(ports, labels) if p.vid in KNOWN_USB_VIDS]

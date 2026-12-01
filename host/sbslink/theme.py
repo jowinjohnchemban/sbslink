@@ -34,6 +34,7 @@ GREEN_BG = "#0F2E26"
 AMBER_BG = "#33270B"
 
 ON_ACCENT = "#06121F"  # text on sky/emerald buttons
+SEL_BG = "#0C2A3D"     # selected tab / list row / segment: sky tint
 
 if sys.platform == "win32":
     FAMILY, MONO = "Segoe UI", "Consolas"
@@ -57,11 +58,17 @@ def apply(root: tk.Tk) -> ttk.Style:
             pass
 
     # Classic Tk widgets and popdowns (combobox list, menus)
+    # Combobox drop-down list: roomy rows, inner margin, subtle tinted selection
     root.option_add("*TCombobox*Listbox.background", CARD_HI)
     root.option_add("*TCombobox*Listbox.foreground", TEXT)
-    root.option_add("*TCombobox*Listbox.selectBackground", SKY)
-    root.option_add("*TCombobox*Listbox.selectForeground", ON_ACCENT)
+    root.option_add("*TCombobox*Listbox.selectBackground", SEL_BG)
+    root.option_add("*TCombobox*Listbox.selectForeground", SKY)
     root.option_add("*TCombobox*Listbox.font", font(10))
+    root.option_add("*TCombobox*Listbox.selectBorderWidth", 0)   # >0 draws a 3D bevel on the selection
+    root.option_add("*TCombobox*Listbox.borderWidth", 6)         # inner margin
+    root.option_add("*TCombobox*Listbox.relief", "flat")
+    root.option_add("*TCombobox*Listbox.highlightThickness", 0)
+    root.option_add("*TCombobox*Listbox.activeStyle", "none")
     root.option_add("*Menu.background", CARD)
     root.option_add("*Menu.foreground", TEXT)
     root.option_add("*Menu.activeBackground", CARD_HI)
@@ -108,10 +115,16 @@ def apply(root: tk.Tk) -> ttk.Style:
                     insertcolor=TEXT)
         s.map(widget,
               fieldbackground=[("readonly", CARD_HI), ("disabled", CARD)],
+              background=[("pressed", BORDER), ("active", CARD_HI), ("readonly", CARD_HI)],  # arrow area
               foreground=[("disabled", FAINT), ("readonly", TEXT)],
               bordercolor=[("focus", SKY), ("hover", "#2E4266")],
-              arrowcolor=[("hover", TEXT)],
+              lightcolor=[("pressed", CARD_HI), ("focus", CARD_HI)],
+              darkcolor=[("pressed", CARD_HI), ("focus", CARD_HI)],
+              arrowcolor=[("pressed", SKY), ("hover", TEXT)],
               selectbackground=[("readonly", CARD_HI)], selectforeground=[("readonly", TEXT)])
+    # border around the drop-down list
+    s.configure("ComboboxPopdownFrame", background=CARD_HI, bordercolor=BORDER, lightcolor=BORDER,
+                darkcolor=BORDER, borderwidth=1, relief="solid")
     s.configure("TCheckbutton", background=BG, foreground=TEXT, indicatorbackground=CARD_HI,
                 indicatorforeground=SKY)
     s.map("TCheckbutton", background=[("active", BG)], indicatorbackground=[("selected", CARD_HI)])
@@ -122,11 +135,11 @@ def apply(root: tk.Tk) -> ttk.Style:
     s.configure("TNotebook.Tab", background=BG, foreground=MUTED, padding=(18, 8), borderwidth=0,
                 font=font(10, "bold"), lightcolor=BG, darkcolor=BG, bordercolor=BG)
     s.map("TNotebook.Tab",
-          background=[("selected", "#0C2A3D"), ("active", CARD_HI)],
+          background=[("selected", SEL_BG), ("active", CARD_HI)],
           foreground=[("selected", SKY), ("active", TEXT)],
-          lightcolor=[("selected", "#0C2A3D"), ("active", CARD_HI)],
-          darkcolor=[("selected", "#0C2A3D"), ("active", CARD_HI)],
-          bordercolor=[("selected", "#0C2A3D"), ("active", CARD_HI)],
+          lightcolor=[("selected", SEL_BG), ("active", CARD_HI)],
+          darkcolor=[("selected", SEL_BG), ("active", CARD_HI)],
+          bordercolor=[("selected", SEL_BG), ("active", CARD_HI)],
           expand=[("selected", (0, 0, 0, 0))])
     s.layout("TNotebook", [("Notebook.client", {"sticky": "nswe"})])
     # drop the dashed focus ring on tabs
@@ -139,10 +152,10 @@ def apply(root: tk.Tk) -> ttk.Style:
                 bordercolor=CARD_HI, lightcolor=CARD_HI, darkcolor=CARD_HI, font=font(9, "bold"),
                 anchor="center")
     s.map("Seg.Toolbutton",
-          background=[("selected", "#0C2A3D"), ("active", BORDER)],
+          background=[("selected", SEL_BG), ("active", BORDER)],
           foreground=[("selected", SKY), ("active", TEXT)],
-          lightcolor=[("selected", "#0C2A3D")], darkcolor=[("selected", "#0C2A3D")],
-          bordercolor=[("selected", "#0C2A3D")])
+          lightcolor=[("selected", SEL_BG)], darkcolor=[("selected", SEL_BG)],
+          bordercolor=[("selected", SEL_BG)])
 
     # Tables
     s.configure("Treeview", background=CARD, fieldbackground=CARD, foreground=TEXT, rowheight=28,
