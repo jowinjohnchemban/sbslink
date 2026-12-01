@@ -275,7 +275,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("chips", help="list supported chip families (no bridge needed)")
     sub.add_parser("keys", help="show your local keyring (no bridge needed)")
     s = sub.add_parser("gui", help="open the desktop GUI")
-    s.add_argument("--demo", action="store_true", help="developer: offer a simulated pack in the port list")
+    s.add_argument("--demo", action="store_true", help="developer: open connected to a simulated pack (no hardware)")
     sub.add_parser("ping", help="check the bridge").set_defaults(fn=cmd_ping)
     sub.add_parser("scan", help="list ACKing bus addresses").set_defaults(fn=cmd_scan)
 
@@ -335,10 +335,8 @@ def main(argv: list[str] | None = None) -> None:
     if a.command == "gui":
         if a.chip:
             os.environ["SBSLINK_CHIP"] = a.chip
-        if a.demo:
-            os.environ["SBSLINK_DEMO"] = "1"
         from .gui import main as gui_main
-        gui_main()
+        gui_main(["--demo"] if a.demo else [])
         return
     auto = a.chip == "auto"
     a.chip = FAMILIES["sbs"] if auto else get_family(a.chip)

@@ -70,7 +70,7 @@ real. It's a developer tool and stays hidden from end users unless enabled:
 
 ```
 sbslink --port demo --chip auto dump     # CLI against the simulated pack
-sbslink gui --demo                       # GUI with a "demo" port (or SBSLINK_DEMO=1)
+sbslink gui --demo                       # GUI, already connected to the simulated pack
 ```
 
 The simulated pack discharges slowly, and one cell sags over a ~3 minute cycle

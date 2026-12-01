@@ -1,9 +1,9 @@
 """Developer demo mode: a simulated bridge and battery pack, for building and
-testing sbslink (GUI work, screenshots, CI) without hardware. Not shown to end
-users unless explicitly enabled:
+testing sbslink (GUI work, screenshots, CI) without hardware. Only reachable
+through an explicit flag; never offered in normal use:
 
     sbslink --port demo --chip auto dump
-    sbslink gui --demo          (or SBSLINK_DEMO=1): adds "DEMO" to the port list
+    sbslink gui --demo          opens the GUI already connected to the simulated pack
 
 The simulator speaks the bridge's text protocol (docs/bridge-protocol.md), so
 everything above the serial line runs for real: parsing, chip detection,
@@ -16,7 +16,6 @@ handling can be seen. All values are made up.
 from __future__ import annotations
 
 import math
-import os
 import random
 import time
 from typing import IO
@@ -205,11 +204,6 @@ class DemoBridge(Bridge):
         except (IndexError, ValueError):
             return "ERR SYNTAX bad arguments"
         return "ERR SYNTAX unknown command"
-
-
-def enabled() -> bool:
-    """Whether the GUI offers the demo port (developer opt-in)."""
-    return os.environ.get("SBSLINK_DEMO", "").strip() not in ("", "0")
 
 
 def open_bridge(port: str, baud: int = 115200, trace: IO[str] | None = None) -> Bridge:

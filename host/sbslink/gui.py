@@ -48,6 +48,7 @@ SPARK_POINTS = 60
 PAUSE_TEXT, RESUME_TEXT = "‖  Pause", "▶  Resume"
 CONSOLE_HINT = "Type a bridge command, e.g. RW 09 or SCAN, then Enter"
 PORT_REFRESH_MS = 2000
+DEMO_PORT_LABEL = "demo - simulated pack"
 
 ALARM_FLAGS = {"OCA", "TCA", "OTA", "TDA", "RCA", "RTA"}
 FLAG_NAMES = {  # SBS 1.1 BatteryStatus
@@ -322,9 +323,10 @@ def _make_tree(master, hierarchical: bool = False) -> ttk.Treeview:
 # Main window
 # ---------------------------------------------------------------------------
 class App(tk.Tk):
-    def __init__(self):
+    def __init__(self, demo_mode: bool = False):
         super().__init__()
-        self.title("SBSLink")
+        self.demo_mode = demo_mode   # developer: simulated pack only, connected on start
+        self.title("SBSLink (demo)" if demo_mode else "SBSLink")
         self._fit_to_screen()
         T.apply(self)
         # chart text follows Windows display scaling like the rest of the UI (tk scaling is px/pt)
@@ -356,6 +358,8 @@ class App(tk.Tk):
         self._pump_id = self.after(50, self._pump_results)
         self._auto_refresh_ports()
         self.protocol("WM_DELETE_WINDOW", self.on_close)
+        if demo_mode:
+            self.after(200, self.toggle_connect)
 
     # -- window chrome ----------------------------------------------------
     def _fit_to_screen(self) -> None:
@@ -542,9 +546,6 @@ class App(tk.Tk):
         ttk.Button(buttons, text="Connect", style="Accent.TButton", command=self.toggle_connect).pack(side="left")
         ttk.Button(buttons, text="Wiring guide",
                    command=lambda: webbrowser.open(DOCS_URL + "/wiring.md")).pack(side="left", padx=(8, 0))
-        if demo.enabled():
-            tk.Label(card, text="Developer demo enabled: pick the 'demo' port for a simulated pack.",
-                     background=T.CARD, foreground=T.AMBER, font=T.font(T.CAPTION)).pack(pady=(16, 0))
 
         # Live view (connected)
         self.live = tk.Frame(tab, background=T.BG)
@@ -815,10 +816,12 @@ class App(tk.Tk):
 
     # -- ports and connection ---------------------------------------------
     def refresh_ports(self) -> None:
+        if self.demo_mode:   # demo: the simulated pack is the only "port"; nothing to pick
+            self.port_box.configure(values=[DEMO_PORT_LABEL], state="disabled")
+            self.port_var.set(DEMO_PORT_LABEL)
+            return
         ports = list_ports()
         labels = [f"{p.device} - {_port_name(p)}" for p in ports]
-        if demo.enabled():
-            labels.append("demo - simulated pack")
         if labels != list(self.port_box.cget("values") or ()):
             self.port_box.configure(values=labels)
         known = [lbl for p, lbl in zip(ports, labels) if p.vid in KNOWN_USB_VIDS]
@@ -1136,7 +1139,13 @@ class App(tk.Tk):
         self.destroy()
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    import argparse
+
+    p = argparse.ArgumentParser(prog="sbslink-gui", description="SBSLink desktop GUI")
+    p.add_argument("--demo", action="store_true",
+                   help="developer: open connected to a simulated pack (no hardware)")
+    a = p.parse_args(argv)
     if sys.platform == "win32":
         try:  # own taskbar identity, so Windows shows our icon rather than Python's
             import ctypes
@@ -1144,7 +1153,12 @@ def main() -> None:
             ctypes.windll.shcore.SetProcessDpiAwareness(1)  # crisp text on high-DPI screens
         except (AttributeError, OSError):
             pass
-    App().mainloop()
+    app = App(demo_mode=a.demo)
+    try:
+        app.mainloop()
+    except KeyboardInterrupt:   # Ctrl+C in the console that launched us: close quietly
+        app.on_close()
+        app.update()
 
 
 if __name__ == "__main__":
