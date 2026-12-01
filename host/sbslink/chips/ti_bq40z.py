@@ -25,8 +25,8 @@ from __future__ import annotations
 from ..bridge import Bridge
 from ..sbs import Reg
 from . import ChipFamily, ServiceOp
-from .ti_common import (MAC_STATUS_ALL, mac_read_block_access, resolve_key, seal,
-                        security_mode_32, unseal_two_word)
+from .ti_common import (MAC_STATUS_ALL, mac_read_block_access, resolve_keys, seal,
+                        security_mode_32, try_keys, unseal_two_word)
 
 SEAL_DEVICE = 0x0030
 
@@ -34,7 +34,7 @@ DEFAULT_KEYS = {  # (key text, citation): factory defaults printed in the TRMs
     "unseal": ("0414 3672", "SLUUCH2 16.1.33 / SLUUAQ3A 13.1.29"),
     "full-access": ("FFFF FFFF", "SLUUCH2 16.1.33 / SLUUAQ3A 13.1.29"),
 }
-KEY_HINT = "two 16-bit words, first word first, e.g. '1234 ABCD'; or 'default'"
+KEY_HINT = "two 16-bit words, first word first, e.g. '1234 ABCD'; 'default'; '@label'; 'ring'"
 
 TELEMETRY = [
     Reg("cell1_voltage", 0x3F, "u16", "mV"),
@@ -64,14 +64,16 @@ def is_unsealed(bridge: Bridge) -> bool:
 
 
 def _op_unseal(bridge: Bridge, a) -> str:
-    ok = unseal_two_word(bridge, resolve_key(a, DEFAULT_KEYS, "unseal", KEY_HINT), is_unsealed)
-    return "unsealed" if ok else "still sealed - key rejected (wait 4 s before any retry)"
+    keys = resolve_keys(a, "ti-bq40z", DEFAULT_KEYS, "unseal", KEY_HINT)
+    used = try_keys(keys, lambda k: unseal_two_word(bridge, k, is_unsealed))
+    return f"unsealed with {used}" if used else "still sealed - key(s) rejected"
 
 
 def _op_full_access(bridge: Bridge, a) -> str:
-    key = resolve_key(a, DEFAULT_KEYS, "full-access", KEY_HINT)
-    ok = unseal_two_word(bridge, key, lambda b: security_mode(b) == "FULL ACCESS")
-    return "full access" if ok else "not in full access - key rejected (wait 4 s before any retry)"
+    keys = resolve_keys(a, "ti-bq40z", DEFAULT_KEYS, "full-access", KEY_HINT)
+    used = try_keys(keys, lambda k: unseal_two_word(bridge, k,
+                                                    lambda b: security_mode(b) == "FULL ACCESS"))
+    return f"full access with {used}" if used else "not in full access - key(s) rejected"
 
 
 def _op_seal(bridge: Bridge, a) -> str:

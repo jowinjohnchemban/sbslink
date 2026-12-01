@@ -17,7 +17,7 @@ from pathlib import Path
 from ..bridge import Bridge
 from ..sbs import Reg
 from . import ChipFamily, ServiceOp
-from .ti_common import MAC_STATUS_ALL, mac_read_data, resolve_key, security_mode_32
+from .ti_common import MAC_STATUS_ALL, mac_read_data, resolve_keys, security_mode_32, try_keys
 
 # ---------------------------------------------------------------------------
 # Registers
@@ -137,11 +137,15 @@ def lifetime_data_reset(bridge: Bridge) -> None:
 # ---------------------------------------------------------------------------
 def _op_unseal(bridge: Bridge, a) -> str:
     # SLUU852A prints no default key, so there is no 'default'.
-    text = resolve_key(a, {}, "unseal", "16-byte key as 32 hex chars")
-    key = bytes.fromhex(text.strip().replace(" ", ""))
-    if len(key) != 16:
-        raise SystemExit("key must be 16 bytes (32 hex chars)")
-    return "unsealed" if unseal(bridge, key) else "still sealed - key rejected"
+    keys = resolve_keys(a, "ti-bq30z", {}, "unseal", "16-byte key as 32 hex chars")
+    def to_bytes(text: str) -> bytes:
+        return bytes.fromhex(text.strip().replace(" ", ""))
+
+    for text, label in keys:  # validate all before touching the gauge
+        if len(to_bytes(text)) != 16:
+            raise SystemExit(f"{label}: key must be 16 bytes (32 hex chars)")
+    used = try_keys(keys, lambda text: unseal(bridge, to_bytes(text)))
+    return f"unsealed with {used}" if used else "still sealed - key(s) rejected"
 
 
 def _op_seal(bridge: Bridge, a) -> str:

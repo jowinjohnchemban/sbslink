@@ -100,6 +100,24 @@ def cmd_wait(b: Bridge, a) -> None:
     sys.exit(f"no answer after {a.timeout:.0f}s; check wiring (docs/wiring.md) or wake the pack on its charger")
 
 
+def cmd_keys() -> None:
+    from . import keyring
+
+    path = keyring.keyring_path()
+    print(f"Keyring: {path}" + ("" if path.exists() else "  (not created yet)"))
+    try:
+        entries = keyring.load(path)
+    except ValueError as e:
+        sys.exit(str(e))
+    for e in entries:
+        print(f"  {e.family:<10} {e.kind:<12} {keyring.masked(e.key):<8} {e.label}")
+    if not entries:
+        print("  no keys. Add lines like:\n"
+              "    ti-bq40z  unseal  12345678                          my-label\n"
+              "    ti-bq30z  unseal  00112233445566778899AABBCCDDEEFF  my-label")
+    print("Use with: sbslink --chip <family> service unseal --allow-write --key @<label>  (or --key ring)")
+
+
 def cmd_chips() -> None:
     for f in FAMILIES.values():
         ops = ", ".join(f.service_ops) or "none"
@@ -244,6 +262,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("ports", help="list serial ports (no bridge needed)")
     sub.add_parser("chips", help="list supported chip families (no bridge needed)")
+    sub.add_parser("keys", help="show your local keyring (no bridge needed)")
     sub.add_parser("gui", help="open the desktop GUI")
     sub.add_parser("ping", help="check the bridge").set_defaults(fn=cmd_ping)
     sub.add_parser("scan", help="list ACKing bus addresses").set_defaults(fn=cmd_scan)
@@ -281,8 +300,9 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("service", help="state-changing operations (gated)")
     s.add_argument("op", help="operation; depends on --chip (see 'sbslink chips')")
     s.add_argument("--allow-write", action="store_true")
-    s.add_argument("--key", help="unseal/full-access key as text, or 'default' for the factory "
-                                 "default printed in the chip's TRM (where one exists)")
+    s.add_argument("--key", help="key as hex text; 'default' (factory default printed in the TRM, "
+                                 "where one exists); '@label' (your keyring); 'ring' (try every "
+                                 "keyring key for this family). See 'sbslink keys'")
     s.add_argument("--key-file", help="file holding the key (keeps it out of shell history)")
     s.add_argument("--row", type=int, default=21, help="DataFlash row for df-read")
     s.set_defaults(fn=cmd_service)
@@ -296,6 +316,9 @@ def main(argv: list[str] | None = None) -> None:
         return
     if a.command == "chips":
         cmd_chips()
+        return
+    if a.command == "keys":
+        cmd_keys()
         return
     if a.command == "gui":
         if a.chip:

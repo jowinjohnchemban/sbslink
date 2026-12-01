@@ -14,6 +14,10 @@ __pycache__/
 # Local data: serial captures, dumps, DataFlash backups (may contain pack serial numbers)
 logs/
 
+# Keyrings: users' own unseal keys must never be committed
+keys.txt
+*.key
+
 # Vendor reference PDFs (copyrighted, keep local)
 docs/reference/*.pdf
 

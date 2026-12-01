@@ -107,26 +107,57 @@ def parse_two_word_key(text: str) -> tuple[int, int]:
     return int(digits[0], 16), int(digits[1], 16)
 
 
-def resolve_key(a, defaults: dict[str, tuple[str, str]], which: str, hint: str) -> str:
-    """Key text for a service op: --key <text>, --key default, or --key-file <path>.
+KEY_RETRY_DELAY_S = 4.5  # TRMs: wait 4 s after a rejected key before the next attempt
 
-    `defaults` maps a key name to (key text, citation). It holds only factory
-    defaults printed in the family's TI reference manual; OEMs normally change
-    them, so a default being rejected is the expected outcome on most packs.
+
+def resolve_keys(a, family: str, defaults: dict[str, tuple[str, str]], which: str,
+                 hint: str) -> list[tuple[str, str]]:
+    """Candidate keys for a service op, as (key text, label) pairs.
+
+      --key <text>     that key
+      --key default    the factory default printed in the family's TI manual
+      --key @<label>   the keyring entry with that label
+      --key ring       every keyring entry for this family and kind, in file order
+      --key-file <p>   the key stored in a file
+
+    `defaults` maps a key kind to (key text, citation) and holds only factory
+    defaults printed in the TI manual; OEMs normally change them. OEM keys are
+    never built in: users keep their own in the local keyring (sbslink.keyring).
     """
+    from .. import keyring
+
     key = getattr(a, "key", None)
     if key and key.lower() == "default":
         if which not in defaults:
             raise SystemExit(f"no documented default {which} key for this chip family; "
-                             f"use --key or --key-file ({hint})")
+                             f"use --key, --key-file or your keyring ({hint})")
         text, source = defaults[which]
-        print(f"Using the documented factory-default {which} key ({source}).")
-        return text
+        return [(text, f"factory default ({source})")]
+    if key and (key.lower() == "ring" or key.startswith("@")):
+        label = None if key.lower() == "ring" else key[1:]
+        path = keyring.keyring_path()
+        found = keyring.find(keyring.load(path), family, which, label)
+        if not found:
+            what = f"labelled {label!r} " if label else ""
+            raise SystemExit(f"no {family} {which} key {what}in {path} (see 'sbslink keys')")
+        return [(e.key, f"keyring '{e.label}'") for e in found]
     if key:
-        return key
+        return [(key, "--key")]
     if getattr(a, "key_file", None):
-        return Path(a.key_file).read_text()
+        return [(Path(a.key_file).read_text(), a.key_file)]
     raise SystemExit(f"--key or --key-file required ({hint})")
+
+
+def try_keys(keys: list[tuple[str, str]], attempt) -> str | None:
+    """Try each key once, in order, waiting out the gauge's lockout between
+    rejections. Returns the label of the key that worked, or None."""
+    for i, (text, label) in enumerate(keys):
+        if i:
+            time.sleep(KEY_RETRY_DELAY_S)
+        print(f"Trying {label}...")
+        if attempt(text):
+            return label
+    return None
 
 
 def unseal_two_word(bridge: Bridge, key_text: str, check) -> bool:

@@ -38,9 +38,11 @@ PC: sbslink (Python)  ⇄  USB serial  ⇄  ESP32: sbslink-bridge  ⇄  SMBus  �
   codes are refused ([details](docs/bridge-protocol.md)).
 - Keys: the only built-in keys are factory defaults that TI prints in its
   public reference manuals (`--key default`, where the manual has one). OEMs
-  normally change them, so branded packs need their own key from the
-  manufacturer or an authorized service source. The tool never guesses or
-  brute-forces keys and ships no leaked OEM keys.
+  normally change them. Keys you have the right to use (your own packs, a
+  supplier, service documentation) go in your local keyring (`sbslink keys`),
+  a private file outside the repo. The tool ships no OEM keys and never
+  brute-forces; it tries only the keys you give it, one attempt each, waiting
+  out the gauge's lockout between them.
 - Gauge flags (permanent failure, alarms, cycle count) often exist for safety
   reasons. Investigate *why* a flag is set before changing anything. Do not
   misrepresent a serviced pack's history when selling it.
@@ -138,6 +140,13 @@ with `--port COM3`, `--port /dev/ttyUSB0` or `$SBSLINK_PORT`.
 | `sbslink read 17` / `read 20 --block` | Read any word / block command |
 | `sbslink shell` | Interactive raw protocol |
 | `sbslink service <op> --allow-write` | Gated chip-family operations (e.g. `unseal`, `seal`, `reset-cycles`) |
+| `sbslink keys` | Show your local keyring and where it lives |
+
+Keys for `service unseal` / `full-access`: `--key <hex>`, `--key-file <path>`,
+`--key default` (TRM factory default), `--key @<label>` (one keyring entry) or
+`--key ring` (each keyring entry for the chip family, in order). Keyring
+format: one `family kind key label` line per key, e.g.
+`ti-bq40z unseal 1234ABCD my-pack`; details in `host/sbslink/keyring.py`.
 
 Global options:
 

@@ -97,21 +97,64 @@ class BridgeTests(unittest.TestCase):
     def test_default_key_bq40z_documented(self):
         import argparse
         a = argparse.Namespace(key="default", key_file=None)
-        text = ti_common.resolve_key(a, ti_bq40z.DEFAULT_KEYS, "unseal", "")
+        [(text, _)] = ti_common.resolve_keys(a, "ti-bq40z", ti_bq40z.DEFAULT_KEYS, "unseal", "")
         self.assertEqual(ti_common.parse_two_word_key(text), (0x0414, 0x3672))
-        text = ti_common.resolve_key(a, ti_bq40z.DEFAULT_KEYS, "full-access", "")
+        [(text, _)] = ti_common.resolve_keys(a, "ti-bq40z", ti_bq40z.DEFAULT_KEYS, "full-access", "")
         self.assertEqual(ti_common.parse_two_word_key(text), (0xFFFF, 0xFFFF))
 
     def test_no_default_key_without_documentation(self):
         import argparse
         a = argparse.Namespace(key="default", key_file=None)
         with self.assertRaises(SystemExit):  # bq20z/bq30z TRMs print no default key
-            ti_common.resolve_key(a, {}, "unseal", "")
+            ti_common.resolve_keys(a, "ti-bq30z", {}, "unseal", "")
 
     def test_explicit_key_text(self):
         import argparse
         a = argparse.Namespace(key="1234 abcd", key_file=None)
-        self.assertEqual(ti_common.resolve_key(a, {}, "unseal", ""), "1234 abcd")
+        self.assertEqual(ti_common.resolve_keys(a, "ti-bq20z", {}, "unseal", ""),
+                         [("1234 abcd", "--key")])
+
+    def test_keyring(self):
+        import argparse
+        import os
+        import tempfile
+        from pathlib import Path
+        from sbslink import keyring
+
+        text = ("# comment\n"
+                "ti-bq40z  unseal  1234ABCD  shop-a\n"
+                "ti-bq40z  unseal  5678EF01  shop-b   # trailing comment\n"
+                "ti-bq30z  unseal  00112233445566778899AABBCCDDEEFF\n")
+        entries = keyring.parse(text)
+        self.assertEqual([e.label for e in entries], ["shop-a", "shop-b", "line 4"])
+        with self.assertRaises(ValueError):
+            keyring.parse("ti-bq40z unseal 12 34\n")  # spaces split the key
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "keys.txt"
+            path.write_text(text)
+            os.environ["SBSLINK_KEYS"] = str(path)
+            try:
+                ring = ti_common.resolve_keys(argparse.Namespace(key="ring", key_file=None),
+                                              "ti-bq40z", {}, "unseal", "")
+                self.assertEqual([t for t, _ in ring], ["1234ABCD", "5678EF01"])
+                one = ti_common.resolve_keys(argparse.Namespace(key="@shop-b", key_file=None),
+                                             "ti-bq40z", {}, "unseal", "")
+                self.assertEqual(one, [("5678EF01", "keyring 'shop-b'")])
+                with self.assertRaises(SystemExit):
+                    ti_common.resolve_keys(argparse.Namespace(key="@nope", key_file=None),
+                                           "ti-bq40z", {}, "unseal", "")
+            finally:
+                del os.environ["SBSLINK_KEYS"]
+
+    def test_try_keys_stops_at_first_success(self):
+        ti_common.KEY_RETRY_DELAY_S, saved = 0, ti_common.KEY_RETRY_DELAY_S
+        try:
+            tried = []
+            used = ti_common.try_keys([("a", "A"), ("b", "B"), ("c", "C")],
+                                      lambda k: tried.append(k) or k == "b")
+            self.assertEqual((used, tried), ("B", ["a", "b"]))
+        finally:
+            ti_common.KEY_RETRY_DELAY_S = saved
 
     def test_wait_finds_gauge(self):
         import argparse

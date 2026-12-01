@@ -23,8 +23,8 @@ from __future__ import annotations
 from ..bridge import Bridge, BridgeError
 from ..sbs import Reg
 from . import ChipFamily, ServiceOp
-from .ti_common import (MAC_STATUS_ALL, mac_read_word, resolve_key, seal, sec_from_status16,
-                        unseal_two_word)
+from .ti_common import (MAC_STATUS_ALL, mac_read_word, resolve_keys, seal, sec_from_status16,
+                        try_keys, unseal_two_word)
 
 SEAL_DEVICE = 0x0020
 
@@ -66,9 +66,10 @@ def is_unsealed(bridge: Bridge) -> bool:
 
 def _op_unseal(bridge: Bridge, a) -> str:
     # SLUU313A/SLUU264A/SLUU485A print no default unseal key, so there is no 'default'.
-    key = resolve_key(a, {}, "unseal", "two 16-bit words, first word first, e.g. '1234 ABCD'")
-    ok = unseal_two_word(bridge, key, is_unsealed)
-    return "unsealed" if ok else "still sealed - key rejected (wait 4 s before any retry)"
+    keys = resolve_keys(a, "ti-bq20z", {}, "unseal",
+                        "two 16-bit words, first word first, e.g. '1234 ABCD'")
+    used = try_keys(keys, lambda k: unseal_two_word(bridge, k, is_unsealed))
+    return f"unsealed with {used}" if used else "still sealed - key(s) rejected"
 
 
 def _op_seal(bridge: Bridge, a) -> str:
